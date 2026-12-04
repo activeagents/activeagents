@@ -72,8 +72,12 @@ class Account < ApplicationRecord
   end
 
   # fake_processor and app-managed grants confer access, never paid status.
+  # A past_due subscription still counts: Stripe is retrying the payment, and
+  # its dunning settings cancel the subscription (ending access) if retries
+  # fail. Dropping to Free on the first failed renewal would cut seats and
+  # shorten retention for a customer whose card merely expired.
   def billing_subscription
-    pay_customers.where.not(processor: "fake_processor").flat_map(&:subscriptions).find(&:active?)
+    pay_customers.where.not(processor: "fake_processor").flat_map(&:subscriptions).find { |subscription| entitled?(subscription) }
   end
 
   def complimentary_subscription
@@ -97,19 +101,28 @@ class Account < ApplicationRecord
   end
 
   def current_plan
-    if (subscription = billing_subscription)
-      price_id = subscription.processor_plan
-      return Plan.find_by(stripe_monthly_price_id: price_id) || Plan.find_by(stripe_annual_price_id: price_id) || Plan.free.first
-    end
+    return plan_for_subscription(billing_subscription) if billing_subscription
     return Plan.find_by!(slug: "pro") if pro_access_grant&.active?
     return Plan.find_by(slug: complimentary_subscription.processor_plan) || Plan.free.first if complimentary_subscription
     Plan.free.first
   end
 
+  # How long this workspace's traces are kept. A workspace that just lost
+  # paid or pilot access keeps the longer window for RETENTION_GRACE, so a
+  # cancellation (or a lapsed card) never triggers an immediate purge.
   def trace_retention
-    retention = TRACE_RETENTION.fetch(current_plan&.slug || "free")
-    pro_access_grant&.retention_grace? ? [ retention, TRACE_RETENTION.fetch("pro") ].max : retention
+    windows = [ retention_for(current_plan) ]
+    windows << retention_for(Plan.find_by(slug: "pro")) if pro_access_grant&.retention_grace?
+    if (lapsed = recently_lapsed_subscription)
+      windows << retention_for(plan_for_subscription(lapsed))
+    end
+    windows.max
   end
+
+  RETENTION_GRACE = 14.days
+
+  # Thrown away by the error reporter's throttle below; never raised.
+  class UnknownPrice < StandardError; end
 
   def pilot_access_details
     grant = pro_access_grant
@@ -157,8 +170,7 @@ class Account < ApplicationRecord
   end
 
   def effective_agent_runs_limit
-    plan_slug = current_plan&.slug || "free"
-    USAGE_LIMITS[plan_slug] || USAGE_LIMITS["free"]
+    plan_limit(current_plan, "agent_runs", USAGE_LIMITS)
   end
 
   def usage_stats
@@ -178,8 +190,7 @@ class Account < ApplicationRecord
   # -- Telemetry trace quota -------------------------------------------------
 
   def effective_trace_limit
-    plan_slug = current_plan&.slug || "free"
-    TRACE_LIMITS[plan_slug] || TRACE_LIMITS["free"]
+    plan_limit(current_plan, "traces", TRACE_LIMITS)
   end
 
   def telemetry_traces_this_period
@@ -227,5 +238,54 @@ class Account < ApplicationRecord
 
   def seat_available?(except: nil)
     seat_limit.negative? || seats_in_use(except: except) < seat_limit
+  end
+
+  private
+
+  def entitled?(subscription)
+    subscription.active? || subscription.past_due?
+  end
+
+  # The plan a Stripe subscription pays for, read from its first item's price
+  # (Pay's processor_plan). A price no plan row names is a configuration
+  # error, not a reason to strand a paying customer on Free (1 seat, 3-day
+  # retention, whose job would then delete their traces), so it reads as Pro
+  # and is reported.
+  def plan_for_subscription(subscription)
+    Plan.for_price(subscription.processor_plan) || begin
+      report_unknown_price(subscription)
+      Plan.find_by(slug: "pro") || Plan.free.first
+    end
+  end
+
+  def report_unknown_price(subscription)
+    # current_plan is read on every ingest request; report once an hour.
+    key = "account:#{id}:unknown_price:#{subscription.processor_plan}"
+    return unless Rails.cache.write(key, true, unless_exist: true, expires_in: 1.hour)
+    Rails.error.report(UnknownPrice.new("Subscription #{subscription.processor_id} pays for price " \
+      "#{subscription.processor_plan.inspect}, which no plan names; treating it as Pro"),
+      handled: true, context: { account_id: id })
+  end
+
+  # The most recent Stripe subscription that stopped conferring access
+  # within RETENTION_GRACE, or nil.
+  def recently_lapsed_subscription
+    since = RETENTION_GRACE.ago
+    pay_customers.where.not(processor: "fake_processor").flat_map(&:subscriptions)
+      .reject { |subscription| entitled?(subscription) }
+      .select { |subscription| (subscription.ends_at || subscription.updated_at) >= since }
+      .max_by { |subscription| subscription.ends_at || subscription.updated_at }
+  end
+
+  # The plan row's own limit for +key+ when it sets one, else the slug
+  # table's, else Free's.
+  def plan_limit(plan, key, table)
+    plan&.limit(key) || table.fetch(plan&.slug.to_s) { table.fetch("free") }
+  end
+
+  def retention_for(plan)
+    days = plan&.limit("retention_days")
+    return days.days if days
+    TRACE_RETENTION.fetch(plan&.slug.to_s) { TRACE_RETENTION.fetch("free") }
   end
 end

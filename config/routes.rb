@@ -57,6 +57,9 @@ Rails.application.routes.draw do
   # Plans
   resources :plans, only: [ :index ]
 
+  # Private plan offers (PlanOffer): /plan_offer?token=...
+  resource :plan_offer, only: [ :show, :create ]
+
   # Subscriptions
   resources :subscriptions, only: [ :index, :destroy ] do
     collection do

@@ -24,7 +24,7 @@ class PublicSignupTest < ActionDispatch::IntegrationTest
     calls = []
     checkout = ->(**arguments) do
       calls << arguments
-      Struct.new(:url, :expires_at).new("https://checkout.stripe.com/c/pay_test", 1.hour.from_now.to_i)
+      Struct.new(:id, :url, :expires_at).new("cs_public", "https://checkout.stripe.com/c/pay_test", 1.hour.from_now.to_i)
     end
     # Preexisting Stripe customer avoids any customer-creation API request.
     user.primary_account.set_payment_processor(:stripe).update!(processor_id: "cus_public")

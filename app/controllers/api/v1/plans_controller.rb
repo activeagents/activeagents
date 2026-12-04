@@ -4,7 +4,7 @@ module Api
       allow_unauthenticated_access
 
       def index
-        plans = Plan.active.order(:price_cents)
+        plans = Plan.active.listed.order(:price_cents)
         render json: plans.map { |plan|
           {
             id: plan.id,
