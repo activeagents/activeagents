@@ -1,0 +1,27 @@
+<% plan = @offer.plan %>
+<div class="pilot-narrow">
+  <p class="pilot-eyebrow">Your private plan offer</p>
+  <h1><%= plan.name %> for <%= @offer.account.name %></h1>
+  <div class="pilot-card">
+    <h2><%= number_to_currency(@offer.price_cents / 100.0, precision: (@offer.price_cents % 100).zero? ? 0 : 2) %> per <%= @offer.interval == "annual" ? "year" : "month" %></h2>
+    <ul>
+      <li><%= plan.included_seats.negative? ? "Unlimited seats" : pluralize(plan.included_seats, "seat") %>, no per-seat fee</li>
+      <% if (retention = plan.limit("retention_days")) %>
+        <li><%= retention %>-day trace retention</li>
+      <% end %>
+    </ul>
+    <% if @offer.billing_cycle_anchor %>
+      <p>Your subscription starts when you finish checkout. The first charge is on <strong><%= @offer.billing_cycle_anchor.to_date.to_fs(:long) %></strong>, and nothing is charged before then.</p>
+    <% else %>
+      <p>Your first charge is at checkout.</p>
+    <% end %>
+    <p class="pilot-muted">Payment is handled by Stripe. You can update your card or cancel from Subscription at any time.</p>
+
+    <% if @offer.redeemable_by?(Current.user) %>
+      <%= button_to "Continue to checkout", plan_offer_path(token: @offer.token), method: :post, class: "pilot-button" %>
+    <% else %>
+      <p>This offer is for the owner of <strong><%= @offer.account.name %></strong>. Sign in as the workspace owner to continue.</p>
+      <%= button_to "Sign out", session_path, method: :delete %>
+    <% end %>
+  </div>
+</div>

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
+ActiveRecord::Schema[8.2].define(version: 2026_12_04_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -29,6 +29,8 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
     t.integer "agent_runs_limit", default: 3, null: false
     t.integer "agent_runs_this_period", default: 0, null: false
     t.datetime "checkout_expires_at"
+    t.string "checkout_price_id"
+    t.string "checkout_session_id"
     t.text "checkout_url"
     t.datetime "created_at", null: false
     t.string "name", null: false
@@ -813,6 +815,8 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
     t.jsonb "features", default: {}
     t.integer "included_seats", default: 1
     t.integer "included_workspaces", default: 0
+    t.jsonb "limits", default: {}, null: false
+    t.boolean "listed", default: true, null: false
     t.string "name", null: false
     t.integer "price_cents", default: 0, null: false
     t.string "slug", null: false

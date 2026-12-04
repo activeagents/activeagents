@@ -1,10 +1,23 @@
 class Plan < ApplicationRecord
+  # Usage limits a plan row can carry in +limits+, overriding the slug tables
+  # on Account. -1 means unlimited. retention_days is how long traces are kept.
+  LIMIT_KEYS = %w[agent_runs traces retention_days].freeze
+
   scope :active, -> { where(active: true) }
+  # Listed plans appear on /plans and can be bought there. An unlisted plan is
+  # sold only through a PlanOffer link issued for one workspace.
+  scope :listed, -> { where(listed: true) }
   scope :paid, -> { where("price_cents > 0") }
   scope :free, -> { where(price_cents: 0) }
 
   validates :name, presence: true
   validates :slug, presence: true, uniqueness: true
+  validate :limits_are_known_integers
+
+  def self.for_price(price_id)
+    return if price_id.blank?
+    find_by(stripe_monthly_price_id: price_id) || find_by(stripe_annual_price_id: price_id)
+  end
 
   def free?
     price_cents.zero?
@@ -24,5 +37,24 @@ class Plan < ApplicationRecord
 
   def feature?(key)
     features&.dig(key.to_s) == true
+  end
+
+  # The plan's own value for +key+, or nil to use the slug table's.
+  def limit(key)
+    limits&.[](key.to_s)
+  end
+
+  def stripe_price_id(interval)
+    interval.to_s == "annual" ? stripe_annual_price_id : stripe_monthly_price_id
+  end
+
+  private
+
+  def limits_are_known_integers
+    return if limits.blank?
+    unknown = limits.keys - LIMIT_KEYS
+    errors.add(:limits, "has unknown keys: #{unknown.join(', ')}") if unknown.any?
+    invalid = limits.reject { |_key, value| value.is_a?(Integer) && value >= -1 }
+    errors.add(:limits, "must be whole numbers, -1 for unlimited") if invalid.any?
   end
 end

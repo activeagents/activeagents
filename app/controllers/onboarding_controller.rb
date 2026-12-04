@@ -25,7 +25,7 @@ class OnboardingController < ApplicationController
     end
 
     @user = Current.user
-    @plans = Plan.active.order(:price_cents)
+    @plans = Plan.active.listed.order(:price_cents)
     @current_plan = Current.account&.current_plan || Plan.find_by(slug: "free")
   end
 
@@ -50,7 +50,7 @@ class OnboardingController < ApplicationController
         redirect_to dashboard_path, notice: "Welcome to Active Agent! Let's build your first agent."
       end
     else
-      @plans = Plan.active.order(:price_cents)
+      @plans = Plan.active.listed.order(:price_cents)
       render :complete_profile, status: :unprocessable_entity
     end
   end
@@ -62,7 +62,7 @@ class OnboardingController < ApplicationController
   end
 
   def handle_plan_selection
-    plan = Plan.active.find_by(slug: params[:plan_slug])
+    plan = Plan.active.listed.find_by(slug: params[:plan_slug])
     return unless plan&.paid?
 
     # Store selected plan for checkout after profile completion
@@ -77,7 +77,7 @@ class OnboardingController < ApplicationController
     slug = session.delete(:selected_plan_slug)
     return nil unless slug
 
-    plan = Plan.active.find_by(slug: slug)
+    plan = Plan.active.listed.find_by(slug: slug)
     return nil unless plan&.paid?
 
     account = Current.account
