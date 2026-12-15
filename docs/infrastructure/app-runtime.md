@@ -235,6 +235,30 @@ from Terraform. Before switching them on for anyone but the operator, accept
 Anthropic's Commercial Terms for hosting Claude Code and confirm the design
 with Anthropic, as activeagent#578 says.
 
+### Checking the Claude Code connection form after a dashboard upgrade
+
+The hosted app serves the dashboard bundle from the pinned `actionagent`
+gem. [The credential guidance change](https://github.com/activeagents/activeagent/pull/794)
+ships in that bundle. The current 1.9.8 pin predates it.
+
+After the first release containing the change, update the framework, engine
+and browser sidecar pins together in the release PR. Check the following in
+staging before promoting the release.
+
+1. Open **Settings → Integrations → Claude Code → Connect**. Before typing
+   anything, confirm the form links to the [Claude Console](https://platform.claude.com/)
+   and shows the API key prefix `sk-ant-api…`.
+2. Verify that the form explains that [`claude setup-token`](https://code.claude.com/docs/en/authentication)
+   generates a subscription OAuth token (`sk-ant-oat…`). The hosted key
+   field rejects that token. These checks need no real credential.
+3. In API key mode, verify the form offers no sandbox sign-in instructions.
+   On an installation already using sandbox login, verify the instructions
+   appear alongside the sandbox selector or the link to start a sandbox.
+
+**Settings → Provider API Keys → Anthropic** configures model calls.
+The Claude Code integration has a separate connection. Check each status
+independently when diagnosing a failed session.
+
 ## Lifetime
 
 Every sandbox container is labelled `user.expires_at`, copied from its
