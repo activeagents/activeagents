@@ -25,8 +25,18 @@ class OnboardingController < ApplicationController
     end
 
     @user = Current.user
+    @founder_offer = founder_offer?
     @plans = Plan.active.order(:price_cents)
     @current_plan = Current.account&.current_plan || Plan.find_by(slug: "free")
+  end
+
+  # GET /verification_status
+  # Polled by the pending-verification page for the case its Action Cable
+  # message was missed (a phone suspends the tab while the mail app is open).
+  def verification_status
+    user = Current.user
+    render json: { verified: user.email_verified?,
+      redirect_to: (user.profile_completed? ? dashboard_path : complete_profile_path if user.email_verified?) }
   end
 
   # PATCH /complete_profile
@@ -44,15 +54,16 @@ class OnboardingController < ApplicationController
 
       # A paid plan selection continues straight into Stripe checkout;
       # otherwise land on the free dashboard.
-      if FounderOffer.valid_token?(session[:founder_offer_token])
-        # Signed up from the Founders Edition link: back to it to subscribe.
-        redirect_to founder_offer_path(session[:founder_offer_token])
+      if founder_offer?
+        # Signed up from the Founders Edition link: straight to its checkout.
+        redirect_to_founder_checkout
       elsif (checkout_url = pending_plan_checkout_url)
         redirect_to checkout_url, allow_other_host: true
       else
         redirect_to dashboard_path, notice: "Welcome to Active Agent! Let's build your first agent."
       end
     else
+      @founder_offer = founder_offer?
       @plans = Plan.active.order(:price_cents)
       render :complete_profile, status: :unprocessable_entity
     end
@@ -62,6 +73,22 @@ class OnboardingController < ApplicationController
 
   def profile_params
     params.require(:user).permit(:first_name, :last_name, :company_name, :job_title, :password, :password_confirmation)
+  end
+
+  def founder_offer?
+    FounderOffer.pending_for?(Current.user, Current.account, session_token: session[:founder_offer_token])
+  end
+
+  # Stripe Checkout at the founder price, or the offer page (which explains
+  # and lets them retry) when checkout cannot start.
+  def redirect_to_founder_checkout
+    offer_url = founder_offer_url(FounderOffer.token)
+    checkout_url = FounderCheckout.call(account: Current.account, success_url: subscriptions_url, cancel_url: offer_url)
+    session.delete(:founder_offer_token)
+    redirect_to checkout_url, allow_other_host: true
+  rescue => e
+    Rails.logger.error("Founder checkout after onboarding failed for user #{Current.user.id}: #{e.class}: #{e.message}")
+    redirect_to offer_url, alert: "We couldn't start checkout. Please try again."
   end
 
   def handle_plan_selection

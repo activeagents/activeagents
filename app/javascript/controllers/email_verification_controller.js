@@ -19,6 +19,9 @@ export default class extends Controller {
       {
         connected: () => {
           console.log("[EmailVerification] Connected to channel")
+          // Also runs on every reconnect: a message sent while the socket
+          // was down (phone in the mail app) is otherwise lost.
+          this.checkStatus()
         },
         disconnected: () => {
           console.log("[EmailVerification] Disconnected from channel")
@@ -34,16 +37,40 @@ export default class extends Controller {
         }
       }
     )
+
+    // Action Cable delivers the redirect the moment the email is verified in
+    // another tab. These cover a suspended or blocked socket.
+    this.check = () => { if (document.visibilityState === "visible") this.checkStatus() }
+    document.addEventListener("visibilitychange", this.check)
+    window.addEventListener("pageshow", this.check)
+    this.timer = setInterval(this.check, 5000)
   }
 
   disconnect() {
+    document.removeEventListener("visibilitychange", this.check)
+    window.removeEventListener("pageshow", this.check)
+    clearInterval(this.timer)
     if (this.subscription) {
       this.subscription.unsubscribe()
       this.subscription = null
     }
   }
 
+  async checkStatus() {
+    if (this.verified) return
+    try {
+      const response = await fetch("/verification_status", { headers: { Accept: "application/json" }, credentials: "same-origin" })
+      if (!response.ok) return
+      const data = await response.json()
+      if (data.verified && data.redirect_to) this.handleVerified(data.redirect_to)
+    } catch (error) {
+      // Offline or mid-navigation; the next check will try again.
+    }
+  }
+
   handleVerified(redirectTo) {
+    if (this.verified) return
+    this.verified = true
     // Show a brief success message before redirecting
     const heading = this.element.querySelector("h2")
     if (heading) {

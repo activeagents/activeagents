@@ -39,8 +39,13 @@ Set both on the payment link in Stripe:
 unlike a Stripe Payment Link it ties the checkout to a workspace before it
 starts, so nothing depends on matching emails:
 
-1. The visitor opens the link, creates an account or signs in, and comes back
-   to the offer page.
+1. The visitor opens the link and creates an account or signs in. Someone
+   who signs up from the link is recorded as a founder signup
+   (`signup_source = founder_offer`), so the offer holds even when the
+   verification email opens in another browser. Their profile page shows the
+   Founders Edition plan in place of the plan picker, and submitting it goes
+   straight to checkout. Someone who signs in instead comes back to the
+   offer page.
 2. "Continue to secure checkout" starts Stripe Checkout for their workspace
    at the price with lookup key
    `activeagents_enterprise_founder_monthly_usd_50000_v1` ($500/month), with

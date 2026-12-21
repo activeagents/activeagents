@@ -34,15 +34,75 @@ class FounderOffersControllerTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "Continue to secure checkout"
   end
 
-  test "a new signup lands back on the offer after completing their profile" do
+  test "a signup from the link skips the plan picker and goes from profile straight to founder checkout" do
     get "/founders/#{@token}"
-    user = create_user(email: "new@example.com")
+    post "/registration", params: { user: { email_address: "new@example.com", password: "password123",
+      password_confirmation: "password123" } }
+    user = User.find_by!(email_address: "new@example.com")
+    assert_equal "founder_offer", user.signup_source
+    user.primary_account.pay_customers.create!(processor: "stripe", processor_id: "cus_new", default: true)
+
+    get "/verify_email", params: { token: user.email_verification_token }
+    follow_redirect!
+    assert_includes response.body, "Founders Edition"
+    assert_includes response.body, "$500"
+    assert_includes response.body, "Continue to checkout"
+    assert_not_includes response.body, "Choose your plan"
+
+    arguments = complete_profile_with_checkout
+    assert_redirected_to "https://checkout.stripe.test/c/founder"
+    assert_equal({ plan_slug: "enterprise", pricing: "founder" }, arguments[:subscription_data][:metadata])
+    assert arguments[:cancel_url].start_with?("http://www.example.com/founders/#{@token}")
+  end
+
+  test "the offer survives verifying in a browser that never saw the link" do
+    user = create_user(email: "new@example.com", signup_source: "founder_offer")
+    create_account(owner: user).pay_customers.create!(processor: "stripe", processor_id: "cus_new", default: true)
+    sign_in_as(user)
+
+    get "/complete_profile"
+    assert_includes response.body, "Founders Edition"
+    complete_profile_with_checkout
+    assert_redirected_to "https://checkout.stripe.test/c/founder"
+  end
+
+  test "an ordinary signup still sees the plan picker, and a founder who already subscribes gets no second checkout" do
+    user = create_user(email: "plain@example.com")
+    create_account(owner: user)
+    sign_in_as(user)
+    get "/complete_profile"
+    assert_includes response.body, "Choose your plan"
+    delete "/session"
+
+    founder = create_user(email: "paid@example.com", signup_source: "founder_offer")
+    create_paid_subscription(create_account(owner: founder))
+    sign_in_as(founder)
+    get "/complete_profile"
+    assert_includes response.body, "Choose your plan"
+  end
+
+  test "when checkout cannot start after the profile, the founder lands on the offer page to retry" do
+    user = create_user(email: "new@example.com", signup_source: "founder_offer")
     create_account(owner: user)
     sign_in_as(user)
 
-    patch "/complete_profile", params: { plan_slug: "free",
-      user: { first_name: "Fay", last_name: "Founder", password: "password123", password_confirmation: "password123" } }
-    assert_redirected_to "/founders/#{@token}"
+    # Stripe is not configured in test, so the price lookup raises.
+    patch "/complete_profile", params: { user: profile_params }
+    assert_redirected_to "http://www.example.com/founders/#{@token}"
+    assert_includes flash[:alert], "couldn't start checkout"
+  end
+
+  test "the pending-verification page can ask whether the email is verified yet" do
+    user = create_user(email: "new@example.com", email_verified: false)
+    create_account(owner: user)
+    sign_in_as(user)
+
+    get "/verification_status"
+    assert_equal({ "verified" => false, "redirect_to" => nil }, response.parsed_body)
+
+    user.update!(email_verified: true)
+    get "/verification_status"
+    assert_equal({ "verified" => true, "redirect_to" => "/complete_profile" }, response.parsed_body)
   end
 
   test "checkout sends the workspace owner to Stripe at the founder price with the plan in metadata" do
@@ -128,6 +188,25 @@ class FounderOffersControllerTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def profile_params
+    { first_name: "Fay", last_name: "Founder", password: "password123", password_confirmation: "password123" }
+  end
+
+  # Completes the profile with Stripe faked; returns what Checkout was asked for.
+  def complete_profile_with_checkout
+    arguments = nil
+    checkout = lambda do |params, *|
+      arguments = params
+      Stripe::Checkout::Session.construct_from(id: "cs_1", url: "https://checkout.stripe.test/c/founder")
+    end
+    with_price("price_founder") do
+      with_method(Stripe::Checkout::Session, :create, checkout) do
+        patch "/complete_profile", params: { user: profile_params }
+      end
+    end
+    arguments
+  end
 
   def with_price(id, &block)
     prices = id ? [ { id: id } ] : []

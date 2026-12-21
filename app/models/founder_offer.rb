@@ -20,6 +20,20 @@ class FounderOffer
     token.is_a?(String) && ActiveSupport::SecurityUtils.secure_compare(token, self.token)
   end
 
+  # Recorded on a user who signs up from the link, so the offer survives the
+  # verification email being opened in another browser, where the session
+  # that held the token is absent.
+  SIGNUP_SOURCE = "founder_offer"
+
+  # Whether +user+ arrived through the link and still has the offer to take
+  # up for the workspace they own.
+  def self.pending_for?(user, account, session_token: nil)
+    return false unless plan && user && account && account.owner_id == user.id
+    return false if account.billing_subscription
+
+    valid_token?(session_token) || user.signup_source == SIGNUP_SOURCE
+  end
+
   def self.plan
     Plan.active.find_by(slug: PLAN_SLUG)
   end

@@ -107,6 +107,28 @@
             </div>
           </div>
 
+          <% if @founder_offer %>
+          <!-- Founders Edition: no plan to choose, checkout comes next -->
+          <div class="border-t border-gray-200 pt-6 mt-6">
+            <h3 class="text-lg font-medium text-gray-900 mb-4">Your plan</h3>
+            <div class="bg-white border-2 border-rose-500 rounded-lg shadow-sm p-4">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-sm font-semibold text-gray-900">ActiveAgent Enterprise</span>
+                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-rose-100 text-rose-800">Founders Edition</span>
+              </div>
+              <div class="mb-3">
+                <span class="text-2xl font-bold text-gray-900">$<%= FounderOffer.price_dollars %></span>
+                <span class="text-sm text-gray-500">/mo</span>
+              </div>
+              <ul class="text-xs text-gray-600 space-y-1">
+                <li><i class="fa-solid fa-check text-green-500 mr-1"></i> Unlimited seats</li>
+                <li><i class="fa-solid fa-check text-green-500 mr-1"></i> Unlimited agent runs and traces</li>
+                <li><i class="fa-solid fa-check text-green-500 mr-1"></i> 400-day trace retention</li>
+                <li><i class="fa-solid fa-check text-green-500 mr-1"></i> Dedicated support</li>
+              </ul>
+            </div>
+          </div>
+          <% else %>
           <!-- Plan Selection -->
           <div class="border-t border-gray-200 pt-6 mt-6">
             <h3 class="text-lg font-medium text-gray-900 mb-4">
@@ -175,13 +197,15 @@
             </div>
           </div>
 
+          <% end %>
+
           <div class="pt-4">
-            <%= form.submit "Get Started",
+            <%= form.submit (@founder_offer ? "Continue to checkout" : "Get Started"),
                 class: "w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-rose-500 cursor-pointer" %>
           </div>
 
           <p class="text-center text-xs text-gray-500">
-            <% if @current_plan&.slug != "free" %>
+            <% if @founder_offer || @current_plan&.slug != "free" %>
               You'll be redirected to complete payment after this step.
             <% else %>
               No credit card required. Upgrade anytime from your dashboard.
