@@ -67,6 +67,10 @@ Rails.application.routes.draw do
     end
   end
 
+  # Founders Edition of Enterprise, by private link (see FounderOffer)
+  get "founders/:token", to: "founder_offers#show", as: :founder_offer
+  post "founders/:token/checkout", to: "founder_offers#checkout", as: :founder_offer_checkout
+
   # Admin dashboard
   namespace :admin do
     resources :pilots, only: :index

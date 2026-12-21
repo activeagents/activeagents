@@ -3,6 +3,16 @@
 <p class="pilot-muted">Public registration and paid signup remain open. Complimentary grants never create a Stripe subscription.</p>
 
 <section class="pilot-card">
+  <h2>Founders Edition link</h2>
+  <p>Anyone with this link can sign up and subscribe to Enterprise at $<%= FounderOffer.price_dollars %>/month. It is reusable; share it only with founders.</p>
+  <% if FounderOffer.plan %>
+    <p><code><%= founder_offer_url(FounderOffer.token) %></code></p>
+  <% else %>
+    <p class="pilot-muted">Unavailable: there is no active <%= FounderOffer::PLAN_SLUG %> plan.</p>
+  <% end %>
+</section>
+
+<section class="pilot-card">
   <h2>Prepare an invitation</h2>
   <p>Preparation saves a draft. Review it below, then explicitly send the transactional email.</p>
   <%= form_with scope: :invitation, url: admin_pilot_invitations_path do |form| %>

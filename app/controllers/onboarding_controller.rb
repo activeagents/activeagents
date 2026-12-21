@@ -44,7 +44,10 @@ class OnboardingController < ApplicationController
 
       # A paid plan selection continues straight into Stripe checkout;
       # otherwise land on the free dashboard.
-      if (checkout_url = pending_plan_checkout_url)
+      if FounderOffer.valid_token?(session[:founder_offer_token])
+        # Signed up from the Founders Edition link: back to it to subscribe.
+        redirect_to founder_offer_path(session[:founder_offer_token])
+      elsif (checkout_url = pending_plan_checkout_url)
         redirect_to checkout_url, allow_other_host: true
       else
         redirect_to dashboard_path, notice: "Welcome to Active Agent! Let's build your first agent."

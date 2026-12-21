@@ -32,3 +32,26 @@ Set both on the payment link in Stripe:
   customer by hand in that case.
 - A workspace that already has a subscription ends up with two (a warning is
   logged). Cancel the older one in Stripe.
+
+## The Founders Edition link
+
+`/founders/<token>` is the in-app way to sell the same founder price, and
+unlike a Stripe Payment Link it ties the checkout to a workspace before it
+starts, so nothing depends on matching emails:
+
+1. The visitor opens the link, creates an account or signs in, and comes back
+   to the offer page.
+2. "Continue to secure checkout" starts Stripe Checkout for their workspace
+   at the price with lookup key
+   `activeagents_enterprise_founder_monthly_usd_50000_v1` ($500/month), with
+   `plan_slug=enterprise` in the subscription's metadata.
+3. Pay's webhooks store the subscription and the workspace is on Enterprise.
+
+The link is reusable and is the same for everyone. Admins read it off the
+pilot admin page (`/admin/pilots`). It is derived from the app's secret, so
+staging and production have different links. To retire every link handed out,
+bump `FounderOffer::VERSION`.
+
+A test-mode Stripe account that has no price with that lookup key (staging)
+gets an equivalent inline $500/month price, so the flow can be tried there
+with a test card. Live mode never invents a price.
