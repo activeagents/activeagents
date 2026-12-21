@@ -134,6 +134,8 @@
                     <div class="mb-3">
                       <% if plan.price_cents == 0 %>
                         <span class="text-2xl font-bold text-gray-900">Free</span>
+                      <% elsif plan.contact_sales? %>
+                        <span class="text-2xl font-bold text-gray-900">Contact us</span>
                       <% else %>
                         <span class="text-2xl font-bold text-gray-900">$<%= plan.price_cents / 100 %></span>
                         <span class="text-sm text-gray-500">/mo</span>
@@ -155,7 +157,6 @@
                       <% when "enterprise" %>
                         <li><i class="fa-solid fa-check text-green-500 mr-1"></i> Unlimited seats</li>
                         <li><i class="fa-solid fa-check text-green-500 mr-1"></i> Unlimited everything</li>
-                        <li><i class="fa-solid fa-check text-green-500 mr-1"></i> SSO, SOC 2, HIPAA</li>
                         <li><i class="fa-solid fa-check text-green-500 mr-1"></i> Dedicated support</li>
                       <% end %>
                     </ul>
