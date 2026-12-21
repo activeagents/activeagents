@@ -168,8 +168,8 @@ plans = [
   {
     name: "ActiveAgent Enterprise",
     slug: "enterprise",
-    price_cents: 26_900,
-    annual_price_cents: 269_000,
+    price_cents: 69_000,
+    annual_price_cents: 690_000,
     stripe_monthly_price_id: ENV["STRIPE_ENTERPRISE_MONTHLY_PRICE_ID"],
     stripe_annual_price_id: ENV["STRIPE_ENTERPRISE_ANNUAL_PRICE_ID"],
     trial_days: 0,
