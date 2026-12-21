@@ -174,7 +174,7 @@ Terminal, Playwright, Filesystem, Code, Database, Slack, Fetch, Search, Edit, Tr
 |------------------------|----------------|-------------|---------------|
 | ActiveAgent.dev         | Free           | MIT         | Get Started   |
 | ActiveAgent.PRO         | $99/mo or $995/yr | Commercial | Subscribe to Pro |
-| activeagent-enterprise  | $690+/mo per 100 agents | Commercial | Contact Sales |
+| activeagent-enterprise  | Contact us | Commercial | Contact us |
 
 ### The Platform (Hosted Observability)
 

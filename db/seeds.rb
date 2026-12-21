@@ -168,8 +168,10 @@ plans = [
   {
     name: "ActiveAgent Enterprise",
     slug: "enterprise",
-    price_cents: 69_000,
-    annual_price_cents: 690_000,
+    # Never shown: Enterprise is "Contact us" (Plan#contact_sales?). The
+    # amount only orders the plans and marks this one as paid.
+    price_cents: 26_900,
+    annual_price_cents: 269_000,
     stripe_monthly_price_id: ENV["STRIPE_ENTERPRISE_MONTHLY_PRICE_ID"],
     stripe_annual_price_id: ENV["STRIPE_ENTERPRISE_ANNUAL_PRICE_ID"],
     trial_days: 0,
@@ -192,8 +194,6 @@ plans = [
       "generative_workflow_generators" => true,
       "deterministic_generative_tasks" => true,
       "multi_app_licensing" => true,
-      "sso" => true,
-      "soc2_hipaa" => true,
       "private_vpc" => true,
       "dedicated_support" => true,
       "traces_500k_monthly" => true,
