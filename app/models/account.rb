@@ -99,11 +99,20 @@ class Account < ApplicationRecord
   def current_plan
     if (subscription = billing_subscription)
       price_id = subscription.processor_plan
-      return Plan.find_by(stripe_monthly_price_id: price_id) || Plan.find_by(stripe_annual_price_id: price_id) || Plan.free.first
+      return Plan.find_by(stripe_monthly_price_id: price_id) || Plan.find_by(stripe_annual_price_id: price_id) ||
+          negotiated_plan(subscription) || Plan.free.first
     end
     return Plan.find_by!(slug: "pro") if pro_access_grant&.active?
     return Plan.find_by(slug: complimentary_subscription.processor_plan) || Plan.free.first if complimentary_subscription
     Plan.free.first
+  end
+
+  # A subscription at a price no plan lists (founder pricing sold through a
+  # Stripe Payment Link) names its plan in the subscription's metadata, which
+  # only the Stripe account can set. See PaymentLinkCheckout.
+  def negotiated_plan(subscription)
+    slug = (subscription.metadata || {})["plan_slug"]
+    Plan.find_by(slug: slug) if slug.present?
   end
 
   def trace_retention

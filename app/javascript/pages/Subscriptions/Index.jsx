@@ -127,7 +127,7 @@ function SubscriptionsContent({ subscription, plan, plans, stripe_public_key, pi
               </div>
 
               <div style={{ textAlign: 'right' }}>
-                {plan && (
+                {plan && !plan.contact_sales && (
                   <p style={{ fontSize: '24px', fontWeight: 'bold', color: colors.textPrimary }}>
                     ${plan.price_dollars}
                     <span style={{ fontSize: '16px', fontWeight: 'normal', color: colors.textSecondary }}>/mo</span>
@@ -212,7 +212,7 @@ function SubscriptionsContent({ subscription, plan, plans, stripe_public_key, pi
                 <h3 style={{ fontSize: '18px', fontWeight: '500', color: colors.textPrimary }}>Switch Plan</h3>
                 <div style={{ marginTop: '16px', display: 'grid', gap: '16px', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
                   {plans
-                    .filter((p) => !p.free && p.id !== plan?.id)
+                    .filter((p) => !p.free && !p.contact_sales && p.id !== plan?.id)
                     .map((p) => (
                       <div key={p.id} style={{ borderRadius: '8px', border: `1px solid ${colors.border}`, padding: '16px', backgroundColor: darkMode ? 'rgba(255,255,255,0.02)' : '#ffffff' }}>
                         <h4 style={{ fontWeight: '600', color: colors.textPrimary }}>{p.name}</h4>
