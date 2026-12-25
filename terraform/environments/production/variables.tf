@@ -80,7 +80,7 @@ variable "memory" {
 variable "min_instances" {
   description = "Minimum number of Cloud Run instances kept warm"
   type        = number
-  default     = 1
+  default     = 0
 }
 
 variable "max_instances" {

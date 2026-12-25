@@ -983,3 +983,36 @@ run "root_passes_the_jobs_sizing_through" {
     error_message = "jobs_instances = 0 at the root reaches the module."
   }
 }
+
+run "idle_web_keeps_a_single_worker" {
+  command = plan
+  module {
+    source = "./modules/cloud-run"
+  }
+
+  variables {
+    region               = "us-central1"
+    service_account      = "activeagents-staging@example-project.iam.gserviceaccount.com"
+    vpc_connector_id     = "projects/example-project/locations/us-central1/connectors/activeagents-staging"
+    cloud_sql_connection = "example-project:us-central1:activeagents-staging"
+    env_vars             = { RAILS_ENV = "production" }
+    min_instances        = 0
+    cpu                  = "2"
+    memory               = "2Gi"
+    jobs_cpu             = "1"
+    jobs_instances       = 1
+  }
+
+  assert {
+    condition = (
+      google_cloud_run_v2_service.main.template[0].scaling[0].min_instance_count == 0 &&
+      google_cloud_run_v2_service.main.template[0].containers[0].resources[0].limits["cpu"] == "2" &&
+      google_cloud_run_v2_service.jobs[0].template[0].scaling[0].min_instance_count == 1 &&
+      google_cloud_run_v2_service.jobs[0].template[0].containers[0].resources[0].limits["cpu"] == "1" &&
+      !google_cloud_run_v2_service.jobs[0].template[0].containers[0].resources[0].cpu_idle &&
+      local.jobs_env_vars["SOLID_QUEUE_IN_PUMA"] == "true" &&
+      !contains(keys(local.web_env_vars), "SOLID_QUEUE_IN_PUMA")
+    )
+    error_message = "Web can idle without pausing the queue."
+  }
+}

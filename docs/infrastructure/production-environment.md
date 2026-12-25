@@ -195,7 +195,7 @@ in CI or with a role that has it.
 | Data | Decided 2026-10-20: **production starts empty**, nothing is copied from staging. People register again after the cutover; the pilot client pilot grant is re-made on production (`/admin/pilots`) | See "Moving the data" |
 | An admin | `/admin/pilots` needs `users.admin = true` and a verified email | Done: `justin@activeagents.ai` (admin, verified) and the "ActiveAgents" account were created on production with a one-off `runner` on 2026-10-20 |
 | GitHub sign-in (optional) | Staging never turned it on (`enable_github_sign_in` is off there too), so nothing is lost at the cutover | `docs/infrastructure/gcp-cicd-setup.md` when wanted |
-| Sandboxes | Production has no Incus host; Cloud Run sandboxes use the root defaults (1 vCPU, 512Mi). The Claude Code checkout features that staging tests against sandbox-staging are off | Later: a `sandbox-production` environment like `terraform/environments/sandbox-staging` |
+| Sandboxes | Dedicated private Incus host with staged activation | [Production rollout and rollback](sandbox-production/README.md) |
 
 ### Moving the data
 
@@ -286,7 +286,7 @@ Sizing, all in `terraform/environments/<env>` and applied by the deploy:
   back into the web instances, which is the rollback.
 - `jobs_processes` (1): Solid Queue worker processes per instance
   (`JOB_CONCURRENCY`), each with the threads `config/queue.yml` sets.
-- `jobs_cpu` / `jobs_memory`: default to the web service's.
+- Both environments allocate one CPU to the worker and inherit 2 GiB of memory from the web service. Web instances can scale to zero.
 
 Every instance holds its own connection pools to the four databases, so
 count the jobs instances in the Cloud SQL connection budget along with the

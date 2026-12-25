@@ -26,6 +26,20 @@ provider "google-beta" {
   region  = var.region
 }
 
+locals {
+  sandbox = jsondecode(file("${path.module}/sandbox.json"))
+}
+
+variable "sandbox_mode" {
+  description = "Use probe for the authenticated image check before enabling checkout execution."
+  type        = string
+  default     = "off"
+  validation {
+    condition     = contains(["off", "probe", "enabled"], var.sandbox_mode)
+    error_message = "sandbox_mode must be off, probe or enabled."
+  }
+}
+
 module "activeagents" {
   source = "../../"
 
@@ -35,13 +49,14 @@ module "activeagents" {
 
   # Cloud Run configuration (production-scale)
   image         = var.image
-  min_instances = var.min_instances # Always keep at least 1 instance warm
+  min_instances = var.min_instances
   max_instances = var.max_instances
   cpu           = var.cpu
   memory        = var.memory
 
   # Solid Queue runs in activeagents-production-jobs, not in the web
   # instances, whose CPU is throttled between requests.
+  jobs_cpu       = "1"
   jobs_instances = var.jobs_instances
   jobs_processes = var.jobs_processes
 
@@ -55,13 +70,14 @@ module "activeagents" {
     annual  = var.stripe_pro_annual_price_id
   }
 
-  # Checkout sandboxes on the Incus host stay off until its egress controls
-  # (https://github.com/activeagents/activeagents/issues/150) are applied.
-  incus_app_runtime_enabled = false
-
-  # Production has no Incus host of its own yet. Claude Code sign-in in
-  # sandboxes keeps its defaults (api_key, hosted login off).
-  enable_incus_backend = false
+  # Keep platform deployments independent of sandbox project IAM. The host
+  # root checks the project number used by cross-project secret mounts.
+  enable_incus_backend      = var.sandbox_mode != "off"
+  incus_app_runtime_enabled = var.sandbox_mode == "enabled"
+  incus_api_url             = "https://${cidrhost(local.sandbox.subnet, 2)}:8443"
+  incus_secret_project      = var.sandbox_mode == "off" ? "" : local.sandbox.project_number
+  incus_host_network        = "projects/${local.sandbox.project}/global/networks/${local.sandbox.network}"
+  incus_host_ranges         = [local.sandbox.subnet, local.sandbox.bridge]
 
   # Database configuration (production-scale, regional, deletion-protected)
   database_tier = "db-custom-2-4096" # 2 vCPUs, 4GB RAM

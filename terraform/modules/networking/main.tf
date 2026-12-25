@@ -98,6 +98,9 @@ resource "google_compute_network_peering" "incus_host" {
 
   import_custom_routes = true
   export_custom_routes = false
+
+  # Install the reverse-ingress deny rule before peering becomes active.
+  depends_on = [google_compute_firewall.deny_from_incus_host]
 }
 
 # allow_internal admits all of 10.0.0.0/8, which now includes the host's VPC
