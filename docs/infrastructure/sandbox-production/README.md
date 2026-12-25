@@ -5,7 +5,7 @@
 | Issue | Production checkout availability and idle spend. Related egress controls in [#150](https://github.com/activeagents/activeagents/issues/150). |
 | Milestone | Production checkout rollout and staging idle-cost reduction |
 | Branch | `codex/sandbox-idle-costs`, based on `3733d51` |
-| PR | Local infrastructure follow-up. The separate [engine draft #812](https://github.com/activeagents/activeagent/pull/812) changes the workspace UI. |
+| PR | [Infrastructure draft #277](https://github.com/activeagents/activeagents/pull/277). The separate [engine draft #812](https://github.com/activeagents/activeagent/pull/812) changes the workspace UI. |
 
 Production uses the dedicated project `activeagents-sandbox-prod`. The host is running and staging's VM is stopped with its disk retained. See the [live review](live-review.md) for verification, estimates and the remaining platform plan permission issue.
 
