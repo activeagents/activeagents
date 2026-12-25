@@ -3,11 +3,11 @@
 | Record | Detail |
 | --- | --- |
 | Issue | Production checkout availability and idle spend. Related egress controls in [#150](https://github.com/activeagents/activeagents/issues/150). |
-| Milestone | First production checkout smoke test, pending cloud access |
+| Milestone | First production checkout smoke test, pending provisioning |
 | Branch | `codex/sandbox-idle-costs`, based on `3733d51` |
 | PR | Local infrastructure follow-up. The separate [engine draft #812](https://github.com/activeagents/activeagent/pull/812) changes the workspace UI. |
 
-**No live deployment has been verified.** Production starts in `off` mode. The GCP login and application-default credentials needed reauthentication. The dedicated project ID in [sandbox.json](../../../terraform/environments/production/sandbox.json) is proposed. Verify the project, billing, IAM, regional quota, subnet availability, current state and cost before applying anything.
+**Production has no Incus host.** The platform and staging projects are accessible. The proposed project ID in [sandbox.json](../../../terraform/environments/production/sandbox.json) did not resolve for this operator. Verify ownership, billing, IAM, quota and available ranges before provisioning. See the [live review](live-review.md) for the capacity inventory, estimated monthly impact and remaining permission issue.
 
 ## What changes
 
@@ -49,4 +49,4 @@ The platform root currently grants both environments' app identities project-wid
 
 ## Verification
 
-Backend-disabled validation passed for all four environments. Terraform 1.10 mock tests passed for the root (40), Incus module (28), production host (1) and production platform (3). The IAM guard, egress and server certificate shell tests passed using GNU coreutils. Five probe tests passed with the real service and stubbed Incus and HTTP in an isolated Ruby harness. The host's pinned Rails bundle was unavailable locally. Live cloud and end-to-end checkout checks remain outstanding.
+Backend-disabled validation passed for all four environments. Terraform 1.10 mock tests passed for the root (40), Incus module (28), production host (1) and production platform (3). The IAM guard, egress and server certificate shell tests passed using GNU coreutils. Five probe tests passed with the real service and stubbed Incus and HTTP in an isolated Ruby harness. The host's pinned Rails bundle was unavailable locally. The staging API preflight passed. Production and end-to-end checkout tests remain outstanding.

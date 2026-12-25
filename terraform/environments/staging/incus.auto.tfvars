@@ -17,5 +17,5 @@ incus_app_runtime_enabled = false
 # Terms for hosting Claude Code and its confirmation of the design are
 # recorded on #578, keep this on only while the operator is the only person
 # who can open a checkout on staging.
-claude_code_auth                 = "api_key"
-claude_code_hosted_login_enabled = false
+claude_code_auth                 = "sandbox_login"
+claude_code_hosted_login_enabled = true
