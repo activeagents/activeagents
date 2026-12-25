@@ -280,7 +280,7 @@ https://github.com/activeagents/activeagents/issues/150.
 - **The switch.** `INCUS_APP_RUNTIME_ENABLED` is set from the Terraform
   variable `incus_app_runtime_enabled`. The variable is declared in
   `terraform/variables.tf` and passed through `terraform/main.tf`. Production
-  sets it in `terraform/environments/production/main.tf`; staging passes its
+  sets it through [sandbox_mode](sandbox-production/README.md). Staging passes its
   own `incus_app_runtime_enabled` variable, committed in `incus.auto.tfvars`
   (see [Connecting staging to its Incus host](#connecting-staging-to-its-incus-host)).
   Never set it by hand: the next apply overwrites it. While the switch is off,
@@ -374,19 +374,16 @@ both.
 
    ```bash
    cd terraform/environments/sandbox-staging
-   terraform plan \
-     -var platform_network=projects/active-agents-platform/global/networks/activeagents-staging \
-     -var 'platform_egress_ranges=["10.8.0.0/28"]'
-   terraform apply # with the same -var flags
+   terraform plan
+   terraform apply
    ```
 
    The plan should update `incus-host-staging` in place (`can_ip_forward`),
    narrow `incus-api-staging` to `10.8.0.0/28`, and add the route
    `incus-bridge-staging`, the rule `incus-bridge-app-staging`, the peering,
    and the secret `incus-server-cert-staging` with its two bindings. The staging environment's `vpc_self_link` and `vpc_connector_cidr`
-   outputs give both values. sandbox-staging has no committed tfvars and no
-   workflow applies it, so pass the same flags on every later apply, or the
-   next one removes the route, the rules and the peering again.
+   outputs give both values. Keep both in
+   `platform.auto.tfvars` so that the next workflow apply preserves them.
 
    A host built from the module applies the ACL in its startup script; a host
    that predates the ACL gets it from step 4 of that section.
@@ -538,8 +535,9 @@ Since #234 the host is applied from CI, not from a terminal:
   again. Change it in a pull request: `deploy-sandbox-staging.yml` plans on
   the pull request and applies on `main`, or from a branch with
   `gh workflow run deploy-sandbox-staging.yml --ref <branch> -f apply=true`.
-  Add `-f preflight=true` to run `incus:preflight` from staging's migrate
-  job afterwards.
+  After enabling checkout execution and deploying the updated Rails image,
+  add `-f preflight=true` to run `incus:verify_runtime` from the migration job.
+  This creates a temporary fixture, checks port 8080 and removes it.
 - `platform.auto.tfvars` there holds `platform_network` and
   `platform_egress_ranges`, so a push apply never drops the peering, the
   bridge route or the firewall rules.

@@ -30,7 +30,7 @@ on:
         type: boolean
         default: false
       preflight:
-        description: Run incus:preflight from staging's Cloud Run afterwards
+        description: Run incus:verify_runtime from staging's Cloud Run afterwards
         type: boolean
         default: false
 
@@ -104,10 +104,7 @@ jobs:
         working-directory: terraform/environments/sandbox-staging
         run: terraform apply -input=false -auto-approve tfplan
 
-  # The API half of "does staging reach its Incus host": the migrate job has
-  # the service's variables, secret mounts and VPC egress. The task aborts
-  # when it cannot connect, which fails the execution. The bridge is proven
-  # only by a checkout turning ready.
+  # Explicit dispatch only. The temporary container is deleted by the probe.
   preflight:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.preflight }}
     needs: terraform
@@ -127,22 +124,8 @@ jobs:
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v3
 
-      - name: Run incus:preflight in the migrate job
+      - name: Run incus:verify_runtime in the migrate job
         run: |
           gcloud run jobs execute activeagents-staging-migrate \
             --project=${{ env.PLATFORM_PROJECT_ID }} --region=${{ env.REGION }} \
-            --args=incus:preflight --wait
-
-      - name: Read the preflight report
-        if: always()
-        run: |
-          {
-            echo "### Incus preflight"
-            echo ""
-            echo '```'
-            gcloud logging read \
-              'resource.type="cloud_run_job" AND resource.labels.job_name="activeagents-staging-migrate"' \
-              --project=${{ env.PLATFORM_PROJECT_ID }} --freshness=10m \
-              --limit=200 --order=asc --format="value(textPayload)"
-            echo '```'
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+            --args=incus:verify_runtime --wait

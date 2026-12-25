@@ -53,3 +53,17 @@ output "recordings_signer_email" {
   description = "Service account that signs production recording download URLs"
   value       = module.activeagents.recordings_signer_email
 }
+
+output "checkout_backend" {
+  description = "Private Incus endpoint and rollout mode, without credentials"
+  value       = { mode = var.sandbox_mode, endpoint = module.activeagents.incus_host }
+
+  precondition {
+    condition = var.sandbox_mode == "off" || (
+      var.project_id == local.sandbox.platform &&
+      !contains([var.project_id, "activeagents-staging"], local.sandbox.project) &&
+      module.activeagents.vpc_connector_cidr == local.sandbox.connector
+    )
+    error_message = "Check the production sandbox project isolation and connector range."
+  }
+}

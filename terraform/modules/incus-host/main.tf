@@ -57,6 +57,12 @@ variable "subnet_id" {
   type        = string
 }
 
+variable "internal_ip" {
+  description = "Private IPv4 address for a stable API URL. Leave null for GCE allocation."
+  type        = string
+  default     = null
+}
+
 variable "machine_type" {
   description = "VM machine type"
   type        = string
@@ -418,6 +424,7 @@ resource "google_compute_instance" "incus_host" {
 
   network_interface {
     subnetwork = var.subnet_id
+    network_ip = var.internal_ip
 
     # External IP for initial setup (can be removed later)
     access_config {
@@ -441,6 +448,13 @@ resource "google_compute_instance" "incus_host" {
     # Log everything
     exec > >(tee /var/log/startup-script.log) 2>&1
     echo "Starting Incus host setup at $(date)"
+
+    # GCE executes metadata scripts again on boot. Preserve the initialized
+    # project, image and trust store across a stop/start.
+    if [ -f /var/lib/incus/.activeagents-initialized ]; then
+      systemctl start incus
+      exit 0
+    fi
 
     # Install dependencies
     apt-get update
@@ -574,6 +588,7 @@ resource "google_compute_instance" "incus_host" {
     systemctl enable incus
     systemctl restart incus
 
+    touch /var/lib/incus/.activeagents-initialized
     echo "Incus host setup complete at $(date)"
   SCRIPT
 

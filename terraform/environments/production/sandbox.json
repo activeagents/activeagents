@@ -1,0 +1,8 @@
+{
+  "project": "activeagents-sandbox-prod",
+  "platform": "active-agents-platform",
+  "network": "sandbox-production",
+  "subnet": "10.11.0.0/24",
+  "connector": "10.8.0.0/28",
+  "bridge": "10.100.0.0/24"
+}
