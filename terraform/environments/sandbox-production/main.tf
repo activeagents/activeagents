@@ -29,6 +29,16 @@ variable "host_running" {
   default     = true
 }
 
+data "google_project" "sandbox" {
+  project_id = local.sandbox.project
+  lifecycle {
+    postcondition {
+      condition     = tostring(self.number) == local.sandbox.project_number
+      error_message = "Verify the sandbox project number used by the platform secret mounts."
+    }
+  }
+}
+
 resource "google_project_service" "sandbox" {
   for_each           = toset(["compute.googleapis.com", "secretmanager.googleapis.com", "iap.googleapis.com", "oslogin.googleapis.com"])
   service            = each.key

@@ -1,4 +1,8 @@
-mock_provider "google" {}
+mock_provider "google" {
+  mock_data "google_project" {
+    defaults = { number = "446642133925" }
+  }
+}
 
 run "production_host" {
   command = plan

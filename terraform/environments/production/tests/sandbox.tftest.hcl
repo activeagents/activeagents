@@ -1,8 +1,4 @@
-mock_provider "google" {
-  mock_data "google_project" {
-    defaults = { number = "123456789012" }
-  }
-}
+mock_provider "google" {}
 mock_provider "google-beta" {}
 mock_provider "random" {}
 
@@ -30,6 +26,17 @@ run "production_probe" {
   assert {
     condition     = output.checkout_backend.endpoint == "https://10.11.0.2:8443" && module.activeagents.incus_host_peering == "activeagents-production-incus-host"
     error_message = "Probe needs the dedicated private host and reciprocal peering."
+  }
+}
+
+run "production_enabled" {
+  command = plan
+  variables {
+    sandbox_mode = "enabled"
+  }
+  assert {
+    condition     = output.checkout_backend.mode == "enabled" && output.checkout_backend.endpoint == "https://10.11.0.2:8443" && module.activeagents.incus_host_peering == "activeagents-production-incus-host"
+    error_message = "Enabled checkouts need the same private endpoint and peering as the probe."
   }
 }
 

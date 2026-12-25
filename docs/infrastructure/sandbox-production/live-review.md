@@ -4,7 +4,7 @@ Branch `codex/sandbox-idle-costs` · [Issue, milestone, PR status and rollout](R
 
 ## Live inventory before changes
 
-The CLI and application credentials both authenticated. Production and staging use the same billing account. The production app has no Incus VPC peering, host or enabled checkout runtime. The two persistent sandbox Cloud Run services point to a placeholder image with zero minimum instances.
+The CLI and application credentials both authenticated. Production and staging use the same billing account. Before the rollout the production app had no Incus VPC peering, host or enabled checkout runtime. The two persistent sandbox Cloud Run services pointed to a placeholder image with zero minimum instances.
 
 | Resource | Production | Staging |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ The CLI and application credentials both authenticated. Production and staging u
 | VPC connector | 2–3 e2-micro | 2–3 e2-micro, plus 2–3 e2-micro in the staging sandbox project |
 | Incus | No dedicated project visible | Running n2-standard-4, 100 GB SSD |
 
-The [staging Cloud Run execution](https://console.cloud.google.com/run/jobs/executions/details/us-central1/activeagents-staging-migrate-bn79z?project=active-agents-platform) ran `incus:preflight`. It connected successfully and reported a compatible image with boot spec 1, checkout and code-session support, and zero sandboxes at that moment. It created no container. Recheck before stopping the VM. The installed VM startup script predates the new initialization guard. Verify the daemon, certificates and image after its next start.
+The [staging Cloud Run execution](https://console.cloud.google.com/run/jobs/executions/details/us-central1/activeagents-staging-migrate-bn79z?project=active-agents-platform) ran `incus:preflight`. It connected successfully and reported a compatible image with boot spec 1, checkout and code-session support, and zero sandboxes at that moment. It created no container. The installed VM startup script predates the new initialization guard. Verify the daemon, certificates and image after its next start.
 
 ## Monthly comparison
 
@@ -35,4 +35,12 @@ The [VM rates](https://cloud.google.com/products/compute/pricing/general-purpose
 
 The refreshed sandbox-staging plan showed only an in-place power-state change. Both full application refreshes failed on `storage.buckets.get` for the respective recordings bucket. Do not grant access to recording objects for this. Run the full plans through the authorized deployment identity. Separately review the production Artifact Registry change and Pub/Sub subscription creation indicated by the incomplete refresh.
 
-Targeted Cloud Run previews used stored state with refresh disabled, current image digests or tags, and existing staging billing identifiers. They showed two production and three staging updates. These previews are for comparison only. Preserve staging's existing login mode and billing IDs. Apply only freshly reviewed plans, disable new checkouts and drain before stopping staging. The new standalone production project requires separate billing approval.
+Targeted Cloud Run previews used stored state with refresh disabled, current image digests or tags, and existing staging billing identifiers. They showed two production and three staging updates. These previews are for comparison only. Preserve staging's existing login mode and billing IDs. Apply only freshly reviewed plans, disable new checkouts and drain before stopping staging. The project and host were approved before creation.
+
+
+## Live verification on 2026-12-25
+
+- Created `activeagents-sandbox-prod` on the platform billing account and enabled the bootstrap APIs. The project and its billing link are managed outside the host Terraform state. The host root added 27 resources. The production networking apply added only the reverse firewall rule and reciprocal peering. The bridge and host routes were accepted. The refreshed production host plan had no changes.
+- Verified the restricted profile, disabled IPv6 and server IP certificate. A disposable Ubuntu fixture rejected metadata, private destinations and host management ports. GitHub, RubyGems, package installation and the bridge HTTP response succeeded. Verified the production migration job could authenticate with the three new secret mounts in `activeagents-production-migrate-t2l4z`.
+- Staging web stopped accepting new checkouts. Executions `activeagents-staging-migrate-vrg8z` and `activeagents-staging-migrate-bd5kg` both verified zero containers, active sandbox sessions and queued or running coding sessions, before and after updating the worker. Terraform stopped the VM in place. Confirmed `TERMINATED` with the 100 GB boot disk retained and reconciled the released external IP output. Execution is disabled on all three staging components.
+- Applied narrow Cloud Run updates using the same images. Both web minimums are zero, both workers have one CPU and 2 GiB with min and max one, and both web health endpoints returned HTTP 200. Staging keeps its existing login settings. Release from the reviewed configuration before making any further platform deployments. The next full plan must refresh the Cloud Run resources and review unrelated drift using the deployment identity.

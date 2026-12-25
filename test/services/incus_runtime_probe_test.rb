@@ -5,7 +5,7 @@ require "test_helper"
 class IncusRuntimeProbeTest < ActiveSupport::TestCase
   class Probe < IncusRuntimeProbe
     attr_accessor :address, :version, :enabled, :cleanup
-    attr_reader :requests, :removed, :command
+    attr_reader :requests, :removed, :command, :checkout, :booted
 
     def initialize
       @requests = []
@@ -40,6 +40,15 @@ class IncusRuntimeProbeTest < ActiveSupport::TestCase
       @command = [ user, command ]
     end
 
+    def prepare_boot(name, session, checkout, config)
+      @checkout = [ name, session.session_id, checkout, config ]
+      :fixture_boot
+    end
+
+    def run_boot(name, ip, boot, secrets)
+      @booted = [ name, ip, boot, secrets ]
+    end
+
     def sleep(_seconds)
     end
   end
@@ -53,6 +62,9 @@ class IncusRuntimeProbeTest < ActiveSupport::TestCase
     assert_equal "sandbox-app-runtime", config[:source][:alias]
     assert_equal config[:name], @probe.removed
     assert_equal IncusSandboxService::SANDBOX_UID, @probe.command.first
+    assert_equal [ config[:name], @probe.command.last.last, IncusRuntimeProbe::CHECKOUT, nil ], @probe.checkout
+    assert_equal "file:///tmp/probe", @probe.checkout[2][:clone_url]
+    assert_equal [ config[:name], @probe.address, :fixture_boot, [] ], @probe.booted
     assert config[:config]["user.expires_at"]
     assert_empty config[:config].keys.grep(/environment/)
   end

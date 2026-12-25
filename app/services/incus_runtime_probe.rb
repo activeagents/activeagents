@@ -3,8 +3,8 @@
 require "ipaddr"
 require "net/http"
 
-# Operator-only smoke check before opening checkouts. No repository, user
-# credentials or customer commands. The fixture serves one random value.
+# Operator-only smoke check before opening checkouts. The Git
+# fixture lives entirely in the disposable container and uses no credentials.
 class IncusRuntimeProbe < IncusSandboxService
   def verify!(require_enabled: false)
     report = preflight
@@ -27,7 +27,9 @@ class IncusRuntimeProbe < IncusSandboxService
       ip = wait_for_container_ready(name, require_service: false)
       raise ConnectionError, "Unexpected bridge address" unless IPAddr.new("10.100.0.0/24").include?(IPAddr.new(ip))
 
-      run_in_container!(name, [ "sh", "-ec", SERVE, "probe", token ], user: SANDBOX_UID)
+      run_in_container!(name, [ "sh", "-ec", FIXTURE, "probe", token ], user: SANDBOX_UID)
+      boot = prepare_boot(name, FixtureSession.new(token), CHECKOUT, nil)
+      run_boot(name, ip, boot, [])
       check_bridge!(ip, token)
     ensure
       raise ContainerError, "Could not clean up #{name}" unless terminate(name)
@@ -36,10 +38,29 @@ class IncusRuntimeProbe < IncusSandboxService
 
   private
 
-  SERVE = <<~'SH'
-    dir=$(mktemp -d)
-    printf '%s' "$1" > "$dir/up"
-    nohup timeout 60 python3 -m http.server 8080 --directory "$dir" </dev/null >/dev/null 2>&1 &
+  FixtureSession = Struct.new(:session_id)
+  CHECKOUT = {
+    repository: "local/probe", clone_url: "file:///tmp/probe", ref: "main", username: "", token: ""
+  }.freeze
+
+  # Exercise the actual Git fetch, boot spec, manifest and port forwarder.
+  # Only the generated file is served. No external repository or API call.
+  FIXTURE = <<~'SH'
+    export HOME=/home/sandbox
+    git init --quiet -b main /tmp/probe
+    cd /tmp/probe
+    mkdir .activeagents public
+    printf '%s' "$1" > public/up
+    echo '{"mcp_path":"/up","models":[]}' > manifest.json
+    cat > .activeagents/sandbox.yml <<'YAML'
+    setup:
+      - git diff --exit-code
+      - ruby --version
+    manifest: cp manifest.json "$ACTION_AGENT_SANDBOX_MANIFEST"
+    start: python3 -m http.server "$PORT" --bind 127.0.0.1 --directory public
+    YAML
+    git add .
+    git -c user.name=Probe -c user.email=probe@example.invalid commit -qm fixture
   SH
 
   def check_bridge!(ip, token)

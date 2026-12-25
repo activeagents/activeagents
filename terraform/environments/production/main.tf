@@ -70,11 +70,12 @@ module "activeagents" {
     annual  = var.stripe_pro_annual_price_id
   }
 
-  # Connect with checkout execution disabled for the image preflight.
+  # Keep platform deployments independent of sandbox project IAM. The host
+  # root checks the project number used by cross-project secret mounts.
   enable_incus_backend      = var.sandbox_mode != "off"
   incus_app_runtime_enabled = var.sandbox_mode == "enabled"
   incus_api_url             = "https://${cidrhost(local.sandbox.subnet, 2)}:8443"
-  incus_secret_project      = var.sandbox_mode == "off" ? "" : data.google_project.sandbox[0].number
+  incus_secret_project      = var.sandbox_mode == "off" ? "" : local.sandbox.project_number
   incus_host_network        = "projects/${local.sandbox.project}/global/networks/${local.sandbox.network}"
   incus_host_ranges         = [local.sandbox.subnet, local.sandbox.bridge]
 
@@ -122,10 +123,4 @@ module "activeagents" {
   github_app_slug                      = var.github_app_slug
   enable_active_record_encryption_keys = var.enable_active_record_encryption_keys
   enable_recordings_storage            = var.enable_recordings_storage
-}
-
-# Cross-project Cloud Run mounts use the numeric Secret Manager project.
-data "google_project" "sandbox" {
-  count      = var.sandbox_mode == "off" ? 0 : 1
-  project_id = local.sandbox.project
 }
