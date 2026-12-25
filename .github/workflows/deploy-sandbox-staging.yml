@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       apply:
-        description: Apply the plan (off plans only)
+        description: Apply the reviewed staging power setting
         type: boolean
         default: false
       preflight:

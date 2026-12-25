@@ -1,2 +1,2 @@
 # off -> probe after host setup -> enabled after incus:verify_image succeeds.
-sandbox_mode = "probe"
+sandbox_mode = "enabled"
