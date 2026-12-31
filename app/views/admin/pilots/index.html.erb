@@ -60,10 +60,25 @@
   <p><small>Showing the latest 100 workspaces. Paid status excludes complimentary access and trials; these rows do not estimate revenue.</small></p>
   <% @accounts.each do |account| %>
     <% grant = account.pro_access_grant %>
+    <% plan = account.current_plan %>
+    <% runs_limit = account.effective_agent_runs_limit(plan: plan) %>
     <details>
-      <summary><%= account.name %> · <%= account.current_plan&.name || "Free" %> · <%= account.access_source.humanize %></summary>
+      <summary><%= account.name %> · <%= plan&.name || "Free" %> · <%= account.access_source.humanize %></summary>
       <p>Owner: <%= account.owner.email_address %> · Signup source: <%= account.owner.signup_source.presence || "existing account" %><br>
       Paying subscriber: <strong><%= account.paid_subscriber? ? "Yes" : "No" %></strong> · Pilot grant: <%= grant&.active? ? "Active" : "None / ended" %><br>
+      Runs this period: <%= account.agent_runs_this_period %> of <%= runs_limit == -1 ? "unlimited" : runs_limit %> · Traces this period: <%= @trace_counts.fetch(account.id, 0) %> of <%= account.effective_trace_limit(plan: plan) %><br>
+      <% if grant&.active? %>
+        Pilot run allowance:
+        <% if grant.agent_runs_limit.nil? %>
+          plan default
+        <% elsif account.pilot_unlimited_runs_withheld? %>
+          unlimited, not applied: this workspace has no provider key of its own, so its runs use the platform's keys and the plan's cap stays
+        <% elsif grant.agent_runs_limit == ProAccessGrant::UNLIMITED_RUNS %>
+          unlimited
+        <% else %>
+          <%= grant.agent_runs_limit %> a month
+        <% end %><br>
+      <% end %>
       First trace: <%= account.telemetry_traces.minimum(:timestamp) || "Not yet" %> ·
       First evaluation: <%= ActionAgent::EvaluationRun.joins(evaluation: :agent).where(agents: { account_id: account.id }).minimum(:created_at) || "Not yet" %></p>
       <%= form_with scope: :grant, url: admin_pro_access_grants_path do |form| %>
@@ -73,7 +88,9 @@
           <div><%= form.label :starts_at, "Start (UTC)", for: "starts_#{account.id}" %><%= form.datetime_local_field :starts_at, id: "starts_#{account.id}", value: grant&.starts_at&.strftime("%Y-%m-%dT%H:%M:%S"), step: 1 %></div>
           <div><%= form.label :review_on, "Review date", for: "review_#{account.id}" %><%= form.date_field :review_on, id: "review_#{account.id}", value: grant&.review_on, required: true %></div>
           <div><%= form.label :expires_at, "Explicit expiration (optional, UTC)", for: "expiry_#{account.id}" %><%= form.datetime_local_field :expires_at, id: "expiry_#{account.id}", value: grant&.expires_at&.strftime("%Y-%m-%dT%H:%M:%S"), step: 1 %></div>
+          <div><%= form.label :agent_runs_limit, "Monthly run allowance (blank = plan default, -1 = unlimited)", for: "runs_#{account.id}" %><%= form.number_field :agent_runs_limit, id: "runs_#{account.id}", value: grant&.agent_runs_limit, min: -1, step: 1 %></div>
         </div>
+        <p><small>The allowance can only raise the workspace above its plan's cap, and ends with the grant. Unlimited applies only while the workspace has a provider key of its own; without one its runs use the platform's keys and the plan's cap stays.</small></p>
         <%= form.label :reason, "Reason", for: "reason_#{account.id}" %><%= form.text_area :reason, id: "reason_#{account.id}", value: grant&.reason, required: true %>
         <%= form.submit(grant ? "Save / extend Pro grant" : "Grant complimentary Pro") %>
       <% end %>
@@ -89,7 +106,7 @@
       <thead><tr><th>When / workspace</th><th>Action / actor</th><th>Recorded details</th><th>Notice</th></tr></thead>
       <tbody>
         <% @events.each do |event| %>
-          <tr><td><%= event.created_at %><br><%= event.pro_access_grant.account.name %></td><td><%= event.action %><br><%= event.actor&.email_address || "Expiration job" %></td><td><%= event.details["reason"] %><br>Review: <%= event.details["review_on"] %><br>Expiration: <%= event.details["expires_at"].presence || "None" %></td><td><%= event.notified_at || "Pending / check job queue" %></td></tr>
+          <tr><td><%= event.created_at %><br><%= event.pro_access_grant.account.name %></td><td><%= event.action %><br><%= event.actor&.email_address || "Expiration job" %></td><td><%= event.details["reason"] %><br>Review: <%= event.details["review_on"] %><br>Expiration: <%= event.details["expires_at"].presence || "None" %><br>Run allowance: <%= event.details["agent_runs_limit"] == ProAccessGrant::UNLIMITED_RUNS ? "Unlimited" : event.details["agent_runs_limit"].presence || "Plan default" %></td><td><%= event.notified_at || "Pending / check job queue" %></td></tr>
         <% end %>
       </tbody>
     </table>

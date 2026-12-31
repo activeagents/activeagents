@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
+ActiveRecord::Schema[8.2].define(version: 2026_12_31_002280) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -838,6 +838,7 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
 
   create_table "pro_access_grants", force: :cascade do |t|
     t.bigint "account_id", null: false
+    t.integer "agent_runs_limit"
     t.datetime "created_at", null: false
     t.datetime "expiration_recorded_at"
     t.datetime "expires_at"

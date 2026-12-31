@@ -45,6 +45,120 @@ class ProAccessTest < ActiveSupport::TestCase
     assert_equal "free", other.current_plan.slug
   end
 
+  test "a pilot keeps the Pro run cap unless its grant sets an allowance" do
+    @account.update!(agent_runs_this_period: Account::USAGE_LIMITS["pro"], usage_period_start: Time.current)
+    grant = ProAccess.grant!(**@attributes)
+    assert_nil grant.agent_runs_limit
+    assert_nil @account.pilot_agent_runs_allowance
+    assert_equal 10_000, @account.effective_agent_runs_limit
+    assert_equal 10_000, @account.usage_stats[:runs_limit]
+    assert_equal 0, @account.agent_runs_remaining
+    assert_not @account.can_run_agent?
+    # Its own provider key changes nothing: only an explicit allowance does.
+    @account.provider_keys.create!(provider: "openai", credential: "sk-test-abc123")
+    assert_equal 10_000, @account.effective_agent_runs_limit
+    assert_not @account.can_run_agent?
+  end
+
+  test "an allowance on the grant raises the run limit and is audited" do
+    @account.update!(agent_runs_this_period: Account::USAGE_LIMITS["pro"], usage_period_start: Time.current)
+    grant = ProAccess.grant!(**@attributes.merge(agent_runs_limit: "50000"))
+    assert_equal 50_000, grant.agent_runs_limit
+    assert_equal 50_000, @account.effective_agent_runs_limit
+    assert_equal 40_000, @account.agent_runs_remaining
+    assert @account.can_run_agent?
+    assert_equal 50_000, grant.events.last.details["agent_runs_limit"]
+    # The trace quota and retention are not part of the allowance.
+    assert_equal 25_000, @account.effective_trace_limit
+    assert_equal 14.days, @account.trace_retention
+
+    # A repeated identical save is still a no-op; an allowance below the plan's cap never lowers it.
+    assert_no_difference "ProAccessEvent.count" do
+      ProAccess.grant!(**@attributes.merge(agent_runs_limit: 50_000))
+    end
+    ProAccess.grant!(**@attributes.merge(agent_runs_limit: 500))
+    assert_equal 10_000, @account.effective_agent_runs_limit
+
+    # A save that states no allowance returns the workspace to the plan's cap.
+    ProAccess.grant!(**@attributes.merge(agent_runs_limit: ""))
+    assert_nil grant.reload.agent_runs_limit
+    assert_equal 10_000, @account.effective_agent_runs_limit
+    assert_not @account.can_run_agent?
+  end
+
+  test "an unlimited allowance applies only while the workspace has its own provider key" do
+    @account.update!(agent_runs_this_period: Account::USAGE_LIMITS["pro"], usage_period_start: Time.current)
+    ProAccess.grant!(**@attributes.merge(agent_runs_limit: ProAccessGrant::UNLIMITED_RUNS))
+    assert @account.pilot_unlimited_runs_withheld?
+    assert_equal 10_000, @account.effective_agent_runs_limit
+    assert_not @account.can_run_agent?
+
+    key = @account.provider_keys.create!(provider: "openai", credential: "sk-test-abc123")
+    assert_not @account.pilot_unlimited_runs_withheld?
+    assert_equal(-1, @account.effective_agent_runs_limit)
+    assert_equal Float::INFINITY, @account.agent_runs_remaining
+    assert @account.can_run_agent?
+
+    key.destroy!
+    assert_equal 10_000, @account.reload.effective_agent_runs_limit
+    assert_not @account.can_run_agent?
+  end
+
+  test "subscribing never lowers a pilot's run limit and cancelling never raises it" do
+    grant = ProAccess.grant!(**@attributes.merge(agent_runs_limit: 50_000))
+    create_paid_subscription(@account)
+    assert_equal "subscription", @account.access_source
+    assert_equal 50_000, @account.effective_agent_runs_limit
+    @account.pay_customers.destroy_all
+    assert_equal "complimentary_pilot", @account.reload.access_source
+    assert_equal 50_000, @account.effective_agent_runs_limit
+
+    # Without an allowance the limit is the Pro cap on both sides of a subscription.
+    ProAccess.grant!(**@attributes)
+    assert_equal 10_000, @account.effective_agent_runs_limit
+    create_paid_subscription(@account)
+    assert_equal 10_000, @account.effective_agent_runs_limit
+
+    # An unlimited plan stays unlimited whatever the grant says.
+    enterprise = Plan.create!(name: "Enterprise", slug: "enterprise", price_cents: 200_000, stripe_monthly_price_id: "price_enterprise")
+    @account.pay_customers.destroy_all
+    ProAccess.grant!(**@attributes.merge(agent_runs_limit: 50_000))
+    create_paid_subscription(@account.reload, price: enterprise.stripe_monthly_price_id)
+    assert_equal(-1, @account.effective_agent_runs_limit)
+    assert grant.reload.active?
+  end
+
+  test "the allowance ends with the grant" do
+    @account.provider_keys.create!(provider: "openai", credential: "sk-test-abc123")
+    grant = ProAccess.grant!(**@attributes.merge(agent_runs_limit: ProAccessGrant::UNLIMITED_RUNS, expires_at: 1.day.from_now))
+    assert_equal(-1, @account.effective_agent_runs_limit)
+    travel 2.days do
+      assert_equal 25, @account.reload.effective_agent_runs_limit
+      assert_nil @account.pilot_agent_runs_allowance
+    end
+
+    ProAccess.grant!(**@attributes.merge(agent_runs_limit: 50_000))
+    assert_equal 50_000, @account.reload.effective_agent_runs_limit
+    ProAccess.revoke!(grant: grant, actor: @admin)
+    assert_equal 25, @account.reload.effective_agent_runs_limit
+    # Revoking clears it, so granting again starts from the plan's cap.
+    assert_nil grant.reload.agent_runs_limit
+    ProAccess.grant!(**@attributes)
+    assert_equal 10_000, @account.reload.effective_agent_runs_limit
+  end
+
+  test "only an administrator can set an allowance and only a valid one is stored" do
+    grant = ProAccess.grant!(**@attributes)
+    assert_raises(ProAccess::NotAuthorized) do
+      ProAccess.grant!(**@attributes.merge(actor: @account.owner, agent_runs_limit: ProAccessGrant::UNLIMITED_RUNS))
+    end
+    [ 0, -2, "1.5", 2**31 ].each do |invalid|
+      assert_raises(ActiveRecord::RecordInvalid) { ProAccess.grant!(**@attributes.merge(agent_runs_limit: invalid)) }
+    end
+    assert_nil grant.reload.agent_runs_limit
+    assert_equal [ "granted" ], grant.events.pluck(:action)
+  end
+
   test "paid and trial subscriptions win over a grant and survive revocation" do
     enterprise = Plan.create!(name: "Enterprise", slug: "enterprise", price_cents: 200_000, stripe_monthly_price_id: "price_enterprise")
     grant = ProAccess.grant!(**@attributes)

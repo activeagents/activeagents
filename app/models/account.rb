@@ -165,9 +165,38 @@ class Account < ApplicationRecord
     agent_runs_this_period < limit
   end
 
-  def effective_agent_runs_limit
-    plan_slug = current_plan&.slug || "free"
-    USAGE_LIMITS[plan_slug] || USAGE_LIMITS["free"]
+  # The plan's cap, unless an administrator set a run allowance on the
+  # workspace's active Pro grant. The allowance only ever raises the limit:
+  # the result is the larger of what the plan (a subscription included) and
+  # the grant allow, so subscribing never lowers it.
+  def effective_agent_runs_limit(plan: current_plan)
+    plan_limit = USAGE_LIMITS[plan&.slug || "free"] || USAGE_LIMITS["free"]
+    allowance = pilot_agent_runs_allowance
+    return plan_limit if allowance.nil? || plan_limit == -1
+    return -1 if allowance == ProAccessGrant::UNLIMITED_RUNS
+
+    [ plan_limit, allowance ].max
+  end
+
+  # The run allowance the workspace's grant confers right now: nil when there
+  # is no active grant, when the grant sets none (the default), or when it is
+  # unlimited but withheld. It stops applying the moment the grant ends.
+  def pilot_agent_runs_allowance
+    grant = pro_access_grant
+    return unless grant&.active?
+    return if pilot_unlimited_runs_withheld?
+
+    grant.agent_runs_limit
+  end
+
+  # An unlimited allowance is not honoured for a workspace with no provider
+  # key of its own: its runs would be billed to the platform's keys with
+  # nothing bounding them, so the plan's cap applies instead.
+  def pilot_unlimited_runs_withheld?
+    grant = pro_access_grant
+    return false unless grant&.active?
+
+    grant.agent_runs_limit == ProAccessGrant::UNLIMITED_RUNS && provider_keys.none?
   end
 
   def usage_stats
@@ -186,9 +215,8 @@ class Account < ApplicationRecord
 
   # -- Telemetry trace quota -------------------------------------------------
 
-  def effective_trace_limit
-    plan_slug = current_plan&.slug || "free"
-    TRACE_LIMITS[plan_slug] || TRACE_LIMITS["free"]
+  def effective_trace_limit(plan: current_plan)
+    TRACE_LIMITS[plan&.slug || "free"] || TRACE_LIMITS["free"]
   end
 
   def telemetry_traces_this_period

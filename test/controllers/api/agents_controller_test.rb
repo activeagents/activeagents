@@ -442,6 +442,22 @@ class Api::AgentsControllerTest < ActionDispatch::IntegrationTest
     assert_equal false, data["usage"]["can_run"]
   end
 
+  test "execute is blocked at the Pro run limit for a pilot workspace with no allowance on its grant" do
+    Plan.create!(name: "Free", slug: "free", price_cents: 0)
+    Plan.create!(name: "Pro", slug: "pro", price_cents: 9900, stripe_monthly_price_id: "price_pro")
+    ProAccess.grant!(account: @account, actor: create_user(admin: true), source: "retainer_pilot", reason: "Retainer",
+      review_on: Date.current + 30)
+    @account.update!(agent_runs_this_period: Account::USAGE_LIMITS["pro"], usage_period_start: Time.current)
+
+    assert_no_difference "AgentRun.count" do
+      post "/dashboard/api/agents/#{@agent.id}/execute", params: { prompt: "Hello" }
+    end
+
+    assert_response :payment_required
+    assert_equal Account::USAGE_LIMITS["pro"], json_response["usage"]["runs_limit"]
+    assert_equal false, json_response["usage"]["can_run"]
+  end
+
   test "execute requires an account" do
     user_without_account = create_user
     agent = create_agent(user: user_without_account, status: :active)
