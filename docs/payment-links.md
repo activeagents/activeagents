@@ -35,6 +35,10 @@ Set both on the payment link in Stripe:
 
 ## The Founders Edition link
 
+(For terms particular to one workspace, such as its own plan row or a later
+first charge, see [private plan offers](features/private-plan-offers.md),
+which also says when to use which.)
+
 `/founders/<token>` is the in-app way to sell the same founder price, and
 unlike a Stripe Payment Link it ties the checkout to a workspace before it
 starts, so nothing depends on matching emails:

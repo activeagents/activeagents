@@ -3,7 +3,7 @@ class PlansController < ApplicationController
   before_action :set_current_session
 
   def index
-    plans = Plan.active.order(:price_cents)
+    plans = Plan.active.listed.order(:price_cents)
     current_user = Current.session&.user
     account = Current.account
 

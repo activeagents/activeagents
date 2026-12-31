@@ -14,13 +14,13 @@ class SubscriptionsController < ApplicationController
       plan: plan ? plan_props(plan) : nil,
       access_source: current_account.access_source,
       pilot_access: current_account.pilot_access_details,
-      plans: Plan.active.order(:price_cents).map { |p| plan_props(p) },
+      plans: Plan.active.listed.order(:price_cents).map { |p| plan_props(p) },
       stripe_public_key: stripe_public_key
     }
   end
 
   def checkout
-    plan = Plan.active.find(params[:plan_id])
+    plan = Plan.active.listed.find(params[:plan_id])
     billing_interval = params[:billing_interval] || "monthly"
 
     price_id = case billing_interval
@@ -65,7 +65,7 @@ class SubscriptionsController < ApplicationController
   end
 
   def change_plan
-    plan = Plan.active.paid.find(params[:plan_id])
+    plan = Plan.active.listed.paid.find(params[:plan_id])
     billing_interval = params[:billing_interval] || "monthly"
     subscription = current_account.billing_subscription
 
@@ -82,6 +82,11 @@ class SubscriptionsController < ApplicationController
     end
 
     return redirect_to subscriptions_path, alert: "This plan is not available for purchase." if price_id.blank?
+    # A swap prorates against the current period; while that period's invoice
+    # is unpaid, it would credit time that was never paid for.
+    if subscription.past_due?
+      return redirect_to subscriptions_path, alert: "Your last payment is still outstanding. Update your payment method before changing plans."
+    end
     subscription.swap(price_id)
     redirect_to subscriptions_path, notice: "Plan changed to #{plan.name}."
   end

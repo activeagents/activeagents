@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
+ActiveRecord::Schema[8.2].define(version: 2026_12_31_000001) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -29,6 +29,9 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
     t.integer "agent_runs_limit", default: 3, null: false
     t.integer "agent_runs_this_period", default: 0, null: false
     t.datetime "checkout_expires_at"
+    t.string "checkout_key"
+    t.string "checkout_price_id"
+    t.string "checkout_session_id"
     t.text "checkout_url"
     t.datetime "created_at", null: false
     t.string "name", null: false
@@ -806,6 +809,22 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
     t.datetime "updated_at", null: false
   end
 
+  create_table "plan_offers", force: :cascade do |t|
+    t.bigint "account_id", null: false
+    t.datetime "billing_starts_at"
+    t.datetime "created_at", null: false
+    t.datetime "expires_at", null: false
+    t.string "interval", null: false
+    t.bigint "plan_id", null: false
+    t.integer "price_cents", null: false
+    t.datetime "redeemed_at"
+    t.datetime "revoked_at"
+    t.string "stripe_price_id", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id"], name: "index_plan_offers_on_account_id"
+    t.index ["plan_id"], name: "index_plan_offers_on_plan_id"
+  end
+
   create_table "plans", force: :cascade do |t|
     t.boolean "active", default: true
     t.integer "annual_price_cents", default: 0, null: false
@@ -813,6 +832,8 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
     t.jsonb "features", default: {}
     t.integer "included_seats", default: 1
     t.integer "included_workspaces", default: 0
+    t.jsonb "limits", default: {}, null: false
+    t.boolean "listed", default: true, null: false
     t.string "name", null: false
     t.integer "price_cents", default: 0, null: false
     t.string "slug", null: false
@@ -1289,6 +1310,8 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
   add_foreign_key "pay_charges", "pay_subscriptions", column: "subscription_id"
   add_foreign_key "pay_payment_methods", "pay_customers", column: "customer_id"
   add_foreign_key "pay_subscriptions", "pay_customers", column: "customer_id"
+  add_foreign_key "plan_offers", "accounts"
+  add_foreign_key "plan_offers", "plans"
   add_foreign_key "pro_access_events", "pro_access_grants"
   add_foreign_key "pro_access_events", "users", column: "actor_id"
   add_foreign_key "pro_access_grants", "accounts"
