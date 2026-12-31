@@ -38,6 +38,76 @@ The platform root currently grants both environments' app identities project-wid
    This operator task checks the trusted client, project, restricted profile, boot spec and code-session support. It creates a local Git repository inside a disposable container, checks it out through the normal service, runs Ruby and a Git diff, boots a fixture server from sandbox.yml, verifies a unique response across the bridge and removes the container. No user checkout, application secrets or repository tokens enter the fixture. A missing image, unexpected address, wrong response or failed cleanup fails the job. Investigate failures before proceeding.
 5. Commit `sandbox_mode = "enabled"` only after acceptance, release again, then run the command above with `--args=incus:verify_runtime`. From a controlled workspace, verify a permitted sample repository reaches Ready, run one safe coding session, inspect the diff and stop the checkout. Check cleanup. The probe does not verify actual GitHub installations, a customer app boot, browser images, Codex support or provider credentials.
 6. To stop new checkouts, return to `probe`. Drain sessions and check the reaper before switching to `off` and stopping the host via its tracked `host.auto.tfvars`. A stopped VM cannot wake itself for a request. Review any plan replacing a VM separately because its image, certificates and active sessions may be lost.
+7. Starting the host again (commit `host_running = true`, apply the host root) gives it another external IP, and the egress ACL's "every address of this host" rule still names the old one. The running production host was created before the startup script learned to refresh the ACL on a later boot, and the module ignores startup-script changes on an existing VM, so reapply the ACL by hand after every start, from the repository root, before returning `sandbox_mode` to `probe` or `enabled`:
+
+   ```sh
+   eval "$(terraform -chdir=terraform/environments/sandbox-production output -raw egress_acl_command)"
+   ```
+
+   Then repeat the [egress checks](../gcp-cicd-setup.md#check-from-a-container) and `incus:verify_image`. A host created from the module after this change does the refresh itself on each boot; the manual step is still the check that it worked. The same applies to staging's host, whose startup script is older still.
+
+## Client certificate rotation
+
+The app authenticates to the Incus API with a client certificate the host generates once, at first boot, valid for 365 days (`openssl req ... -days 365` in `terraform/modules/incus-host/main.tf`). Nothing renews it. The production host first booted on 2026-12-25, so the certificate in `incus-client-cert-production` expires on or about 2027-12-25; after that the TLS handshake fails and every production checkout and code session fails with it. Read the real date on the host instead of trusting this note, and put a reminder a month ahead of it:
+
+```sh
+project=$(jq -er .project terraform/environments/production/sandbox.json)
+gcloud compute ssh incus-host-production --project="$project" --zone=us-central1-a --tunnel-through-iap \
+  --command='sudo openssl x509 -noout -enddate -in /etc/incus/certs/client.crt'
+```
+
+The daemon's own certificate (`incus-server-cert-production`) is issued for ten years and is not part of this. Staging's host has the same 365-day client certificate, dated from its own first boot.
+
+To rotate, with the host running and before the old certificate expires:
+
+1. On the host (the `gcloud compute ssh` line above, without `--command`), create a new pair beside the old one, trust it, and publish both halves. The host's service account may add versions to these two secrets and read none. Never print the key.
+
+   ```sh
+   sudo -i
+   cd /etc/incus/certs
+   stamp=$(date +%Y%m%d)
+   (umask 077 && openssl req -x509 -newkey rsa:4096 -keyout "client-$stamp.key" -out "client-$stamp.crt" \
+     -days 365 -nodes -subj "/CN=activeagents-client")
+   incus config trust add-certificate "client-$stamp.crt" --name "activeagents-$stamp"
+   project=$(curl -fsS -H 'Metadata-Flavor: Google' http://169.254.169.254/computeMetadata/v1/project/project-id)
+   gcloud secrets versions add incus-client-cert-production --project="$project" --data-file="client-$stamp.crt"
+   gcloud secrets versions add incus-client-key-production --project="$project" --data-file="client-$stamp.key"
+   ```
+
+   The old certificate stays trusted, so nothing breaks while the two secrets are briefly out of step with each other.
+2. Run `incus:verify_image` (rollout step 4) from the migrate job. A new execution mounts the latest versions, so a pass proves the new pair works. Cloud Run mounts both secrets at `latest`; if the web or worker service still presents the old certificate afterwards, release (or redeploy the current image) so both start new instances.
+3. Once the app works on the new pair, remove the old entry on the host (`incus config trust list`, then `incus config trust remove <fingerprint of the old one>`), disable the superseded secret versions, and replace `client.crt` and `client.key` with the new files so the date check above reads the current certificate. Record the new expiry date here.
+
+Not verified by reading the code: that the installed Incus version refuses an expired trusted client certificate. Assume it does.
+
+## Full plans before merging
+
+Live infrastructure is ahead of `main`: the settings in this branch were applied by hand in narrow steps. Merging runs `deploy-staging.yml` (every push to `main`), `deploy-sandbox-staging.yml` (this branch touches its paths) and, at the next release, `deploy-production.yml`. Each plans and then applies in the same job with `-auto-approve`, and the `staging` and `production` GitHub environments have no required reviewers, so nothing shows a person the plan before it is applied. No full plan of the staging or production root has been reviewed yet: the operator's own credentials could not refresh the recordings buckets (`storage.buckets.get`), and only targeted Cloud Run previews were read.
+
+Run both full plans with the deployment identity, from this branch, before merging. `plan_only` stops each workflow after the plan: it applies nothing, runs no migration, and on staging builds and pushes no image.
+
+```sh
+gh workflow run deploy-staging.yml    --ref codex/sandbox-idle-costs -f plan_only=true
+gh workflow run deploy-production.yml --ref codex/sandbox-idle-costs -f plan_only=true
+```
+
+The run summary lists every resource the plan touches and the "Terraform Plan" step has the full diff. The sandbox-staging plan is already in the summary of the "Deploy Sandbox Staging" check on the pull request. The production host root is applied only by hand; `terraform -chdir=terraform/environments/sandbox-production plan` should report no changes.
+
+What to expect, and what to stop on:
+
+| In the plan | Meaning |
+| --- | --- |
+| The three Cloud Run resources of the environment (web, `-jobs`, `-migrate`) updated in place with only the image changing | Expected. A `plan_only` run on staging plans the tag of a commit that was not built. |
+| Any other change to those three: minimum instances, CPU, memory, an `INCUS_*` or `CLAUDE_CODE_*` variable, a secret mount, a variable or mount that would be removed | Stop. Either the hand-applied state differs from these files or something was set by hand that the files do not carry. Put the wanted value in the tfvars first; an apply overwrites everything else. The files say: web minimum 0 and 2 vCPU / 2 GiB in both; jobs 1 vCPU / 2 GiB, one instance, in both; `INCUS_APP_RUNTIME_ENABLED` `false` on staging and `true` on production; three Incus secret mounts on each. |
+| `google_artifact_registry_repository.activeagents` changed (production) | Most likely the label: the staging and production roots both declare the one `activeagents` repository in the shared project and differ only in its `environment` label, so each root's apply flips it back. Harmless if the label is the only difference. Anything else, in particular a replacement, must not be applied: the repository holds every deployable image. |
+| `google_pubsub_subscription.sandbox_events` created (`sandbox-events-processor-production`) | The only subscription these files declare (`terraform/modules/sandbox`); the partial refresh suggests production never got it. Creating it is harmless (no publisher, no charge while empty). If the plan also wants to create its topic or other sandbox-module resources, find out why they are missing before applying. |
+| The peering `activeagents-production-incus-host` or the firewall rule `activeagents-production-deny-from-incus-host` created, replaced or destroyed | Stop. Both exist and were applied from this branch; they should show no change. |
+| `sandbox-staging`: only `incus-host-staging` in place (`desired_status`), or no change | Expected. The workflow refuses a plan that replaces or destroys the host. |
+| Anything destroyed or replaced, in either root: Cloud SQL, the load balancer, certificates, DNS records, secrets, the VPC connector | Stop and read it. Nothing in this branch asks for it. |
+
+If a plan cannot run from the branch (for example the identity federation only trusts `main`), do not merge on the strength of the mock tests: they prove the wiring of the files, not the state of the project. Merge at a moment when you can watch the staging apply, and release to production only after reading the staging one.
+
+To make this a standing gate rather than a habit, add required reviewers to the `production` environment in the repository settings and split the deploy job into a plan job and an apply job that carries the environment, so the approval is asked after the plan exists. That is not done here.
 
 ## Idle costs and staging
 
@@ -49,4 +119,4 @@ The platform root currently grants both environments' app identities project-wid
 
 ## Verification
 
-Backend-disabled validation passed for all four environments. Terraform 1.10 mock tests passed for the root (40), Incus module (28), production host (1) and production platform (4). The IAM guard, egress and server certificate shell tests passed using GNU coreutils. Five probe tests passed with the real service and stubbed Incus and HTTP in an isolated Ruby harness. The host's pinned Rails bundle was unavailable locally. See [live verification](live-review.md) for the production and staging checks.
+Backend-disabled validation passed for all four environments. Terraform 1.10 mock tests passed for the root (40), Incus module (28), production host (1) and production platform (4). They run against mock providers and say nothing about the live projects; see [Full plans before merging](#full-plans-before-merging). The IAM guard, egress and server certificate shell tests passed using GNU coreutils. Five probe tests passed with the real service and stubbed Incus and HTTP in an isolated Ruby harness. The host's pinned Rails bundle was unavailable locally. See [live verification](live-review.md) for the production and staging checks.
