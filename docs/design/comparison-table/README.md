@@ -10,7 +10,14 @@ point the Playwright harness at it to compare a change. The theme and
 density toggles set `data-theme` / `data-density` on `<html>`; the tokens
 in its `:root` block mirror `actionagent/frontend/tokens.css`.
 
-The rows are example figures from a seeded evaluation run, not a benchmark.
+The model names in the specimen are fictional and the figures are made up
+to show the pattern. They are illustrative, not a benchmark of any real
+model.
+
+Under 600px the specimen does what the dashboard component does: the header
+row hides (so there is no sorting at that width), and each row becomes its
+identity line over a wrapping grid of pills, each labelled from its cell's
+`data-label`.
 
 ## In the product
 
@@ -18,7 +25,10 @@ The rows are example figures from a seeded evaluation run, not a benchmark.
 (`ComparisonTable`, `ValuePill` and `MetricStrip` in
 `actionagent/frontend/components/dashboard/`), captured from the real
 components in a Playwright harness against seeded example data, not a
-booted app. The figures are synthetic.
+booted app. The figures are synthetic: the model ids in the shots are the
+harness's seed labels, and nothing shown is a measured result for any real
+model. The shots were captured on 2026-10-22 and have not been re-captured
+since, so later dashboard changes are not reflected.
 
 | File | Shows |
 | --- | --- |

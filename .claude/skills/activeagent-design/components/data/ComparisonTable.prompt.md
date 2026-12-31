@@ -18,4 +18,4 @@ Ranked comparison table (models, agent leaderboards, eval run comparisons). Sort
 />
 \`\`\`
 
-Behaviour: first click sorts by the column's `better` direction, second flips; only the active header shows a caret (`▲`/`▼`, accent red); `<th aria-sort>`. Banding is per column: `band: 'tercile'` (default) splits the rows into thirds by `better`; `'threshold'` uses fixed cutoffs; `'none'` keeps the pill neutral. Missing values are unranked and sort last. Identity cell never tints. Under 600px the header hides and each row stacks to identity + labelled pills (`data-label`).
+Behaviour: first click sorts by the column's `better` direction, second flips; only the active header shows a caret (`▲`/`▼`, accent red); `<th aria-sort>`. Banding is per column: `band: 'tercile'` (default) splits the rows into thirds by `better`; `'threshold'` uses fixed cutoffs; `'none'` keeps the pill neutral. In a tercile column a lone ranked row is good, two rows split good / poor, and ties share the better band. Missing values are unranked and sort last. Identity cell never tints. Under 600px the header hides and each row stacks to identity + labelled pills (`data-label`).

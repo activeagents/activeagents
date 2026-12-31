@@ -299,10 +299,13 @@ or poor relative to the other rows.
 MODEL                       ACCURACY      SPEED ▲       TOKENS        COST
                             TASK SCORE    TASK TIME     PER RUN       PER RUN
 ──────────────────────────────────────────────────────────────────────────────
-(◎) Claude Opus 5.5  xhigh  ( 65.3% )    ( 53m 31s )  ( 27,159,917 ) ( $10.53 )
-(◎) GPT-6 Astra      xhigh  ( 62.3% )    ( 22m 36s )  (  1,978,796 ) (  $4.71 )
+(◎) Alder Large      xhigh  ( 65.3% )    ( 53m 31s )  ( 27,159,917 ) ( $10.53 )
+(◎) Birch Pro        xhigh  ( 62.3% )    ( 22m 36s )  (  1,978,796 ) (  $4.71 )
 ──────────────────────────────────────────────────────────────────────────────
 ```
+
+The model names and figures in this example and in the specimen are made up
+to show the layout. They are illustrative, not a benchmark of any real model.
 
 ### Anatomy
 
@@ -310,7 +313,7 @@ MODEL                       ACCURACY      SPEED ▲       TOKENS        COST
 |------|------|
 | Identity cell | 24px provider/agent mark, name in `--font-text` 15px/600, then a variant chip (`xhigh`, `medium`, `v3`) in 13px `--color-text-secondary`, regular weight, 8px gap. The mark is a logo or glyph, never the mascot. |
 | Metric header | Two lines. Line 1: metric name, 11px mono uppercase, `letter-spacing: 0.05em`, `--color-text-primary`, weight 700. Line 2: unit or qualifier ("TASK SCORE", "PER RUN"), same size, `--color-text-secondary`, weight 500. |
-| Value pill | Full pill (`border-radius: 9999px`), `padding: 10px 16px` (compact tables: `6px 12px`), text centered, `--font-mono` 15px/700, `font-variant-numeric: tabular-nums`. Tinted by rank (below). Fills its column width on mobile; `min-width: 7ch` on desktop. |
+| Value pill | Full pill (`border-radius: 9999px`), `padding: 10px 16px` (dashboard: `6px 12px`; its compact density: `5px 11px`), text centered, `--font-mono` 15px/700, `font-variant-numeric: tabular-nums`. Tinted by rank (below). Fills its column width on mobile; `min-width: 7ch` on desktop. |
 | Row | `padding-block: 16px`, hairline bottom border `--color-border` only. No zebra striping, no vertical rules, no outer card border on the table itself. Hover: `--color-hover` background. |
 | Sort indicator | A small solid caret after the active column's line-1 label: `▲` ascending, `▼` descending, 9px, `--color-accent-ui`. Only the active column shows a caret. |
 
@@ -323,14 +326,18 @@ Pills reuse the existing semantic soft/text token pairs. No new colors.
 | Good | `--color-success-soft` | `--color-success-text` | Top third of the column |
 | Middle | `--color-warning-soft` | `--color-warning-text` | Middle third |
 | Poor | `--color-error-soft` | `--color-error-text` | Bottom third |
-| Unranked | `--color-muted` | `--color-text-cell` | Missing value, n/a, single row |
+| Unranked | `--color-muted` | `--color-text-cell` | Missing value, n/a, or a column that opts out of banding |
 
 Rules:
 1. **Rank within the column, per table.** Each column declares its direction
    (`higher` is better for accuracy; `lower` is better for time, tokens, cost)
    and rows are banded into terciles by that direction. A value's tint can
    change when rows are added or filtered; that is correct, the tint is
-   relative.
+   relative. Small tables, as shipped in `utils/comparison.mjs`: a single
+   ranked row is **good**, two rows split good / poor (never "both
+   middling"), and tied values share the better band. Open question: whether
+   a lone row should read as neutral instead; until that is decided the spec
+   follows the shipped behaviour.
 2. **Terciles by default, thresholds when the domain has them.** Eval scores
    keep the fixed thresholds from the Evaluations view (≥ 0.85 good,
    0.70–0.84 middle, < 0.70 poor). Cost, latency and token counts have no
