@@ -1,6 +1,7 @@
 class Plan < ApplicationRecord
   # Usage limits a plan row can carry in +limits+, overriding the slug tables
-  # on Account. -1 means unlimited. retention_days is how long traces are kept.
+  # on Account. -1 means unlimited for agent_runs and traces. retention_days
+  # is how long traces are kept and must be 1 or more.
   LIMIT_KEYS = %w[agent_runs traces retention_days].freeze
 
   scope :active, -> { where(active: true) }
@@ -73,7 +74,14 @@ class Plan < ApplicationRecord
     return if limits.blank?
     unknown = limits.keys - LIMIT_KEYS
     errors.add(:limits, "has unknown keys: #{unknown.join(', ')}") if unknown.any?
-    invalid = limits.reject { |_key, value| value.is_a?(Integer) && value >= -1 }
-    errors.add(:limits, "must be whole numbers, -1 for unlimited") if invalid.any?
+    limits.slice(*LIMIT_KEYS).each do |key, value|
+      if key == "retention_days"
+        # No "unlimited" here: the retention job deletes traces older than
+        # this many days, so zero or less would delete all of them.
+        errors.add(:limits, "retention_days must be a whole number of days, 1 or more") unless value.is_a?(Integer) && value >= 1
+      else
+        errors.add(:limits, "#{key} must be a whole number, -1 for unlimited") unless value.is_a?(Integer) && value >= -1
+      end
+    end
   end
 end

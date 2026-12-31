@@ -20,7 +20,7 @@ class PlanPriceBindingTest < ActiveSupport::TestCase
 
   def stripe_price(**overrides)
     { id: "price_new", livemode: false, active: true, currency: "usd", type: "recurring", billing_scheme: "per_unit",
-      unit_amount: 75_000, recurring: { interval: "month", interval_count: 1, usage_type: "licensed" } }.merge(overrides)
+      unit_amount: 10_000, recurring: { interval: "month", interval_count: 1, usage_type: "licensed" } }.merge(overrides)
   end
 
   def bind(price, key: "sk_test_abc")

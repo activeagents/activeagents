@@ -30,6 +30,8 @@ class FounderOffersController < ApplicationController
     redirect_to url, allow_other_host: true
   rescue SubscriptionCheckout::AlreadySubscribed
     redirect_to subscriptions_path, alert: "This workspace already has a subscription. Manage it from Subscription."
+  rescue SubscriptionCheckout::SessionPending
+    redirect_to founder_offer_path(params[:token]), alert: "A checkout started earlier is still open for this workspace. Please try again tomorrow, or contact support."
   rescue FounderCheckout::Unavailable, Pay::Error, Stripe::StripeError => e
     Rails.logger.error("Founder checkout failed for account #{account&.id}: #{e.class}: #{e.message}")
     redirect_to founder_offer_path(params[:token]), alert: "Unable to start checkout. Please try again or contact support."

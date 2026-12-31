@@ -14,11 +14,11 @@ class AccountBillingTest < ActiveSupport::TestCase
   test "a plan row's limits override the slug tables" do
     subscribe(@account, price_id: "price_custom_monthly")
 
-    assert_equal "custom", @account.current_plan.slug
+    assert_equal "example", @account.current_plan.slug
     assert_equal(-1, @account.effective_trace_limit)
     assert_equal(-1, @account.effective_agent_runs_limit)
     assert_equal(-1, @account.seat_limit)
-    assert_equal 400.days, @account.trace_retention
+    assert_equal 90.days, @account.trace_retention
     assert @account.can_ingest_traces?
   end
 
@@ -29,25 +29,75 @@ class AccountBillingTest < ActiveSupport::TestCase
     assert_equal Account::TRACE_RETENTION["pro"], @account.trace_retention
   end
 
-  test "a subscription to a price no plan names reads as Pro and is reported, never Free" do
-    subscribe(@account, price_id: "price_nobody_knows")
-    reports = []
-    subscriber = Class.new { define_method(:report) { |error, **| reports << error } }.new
-    Rails.error.subscribe(subscriber)
+  # The founder price and payment links: no plan row lists the price, and the
+  # subscription's metadata names the plan.
+  test "a subscription whose plan is known only through its metadata resolves to that plan" do
+    Plan.create!(name: "Enterprise", slug: "enterprise", price_cents: 20_000, included_seats: -1)
+    subscribe(@account, price_id: "price_listed_on_no_plan", metadata: { "plan_slug" => "enterprise" })
 
-    assert_equal "pro", @account.current_plan.slug
-    assert_equal Account::TRACE_RETENTION["pro"], @account.trace_retention
-    assert reports.any? { |error| error.is_a?(Account::UnknownPrice) }
-  ensure
-    Rails.error.unsubscribe(subscriber) if subscriber
+    capture_error_reports do |reports|
+      assert_equal "enterprise", @account.current_plan.slug
+      assert_equal(-1, @account.effective_trace_limit)
+      assert_equal(-1, @account.effective_agent_runs_limit)
+      assert_equal(-1, @account.seat_limit)
+      assert_equal Account::TRACE_RETENTION["enterprise"], @account.trace_retention
+      assert_empty reports, "a plan named in metadata is not an unknown price"
+    end
+  end
+
+  test "a price a plan lists wins over the plan the metadata names" do
+    subscribe(@account, price_id: "price_custom_monthly", metadata: { "plan_slug" => "pro" })
+
+    assert_equal "example", @account.current_plan.slug
+  end
+
+  test "a lapsed subscription known only through metadata keeps its plan's retention for the grace period" do
+    Plan.create!(name: "Enterprise", slug: "enterprise", price_cents: 20_000, included_seats: -1)
+    subscribe(@account, price_id: "price_listed_on_no_plan", status: "canceled", ends_at: 2.days.ago,
+      metadata: { "plan_slug" => "enterprise" })
+
+    assert_equal "free", @account.current_plan.slug
+    assert_equal Account::TRACE_RETENTION["enterprise"], @account.trace_retention
+  end
+
+  test "a subscription whose plan cannot be told gets Free's limits, is reported, and keeps its traces" do
+    subscribe(@account, price_id: "price_nobody_knows")
+
+    capture_error_reports do |reports|
+      assert_equal "free", @account.current_plan.slug
+      assert_equal Account::TRACE_LIMITS["free"], @account.effective_trace_limit
+      assert_equal Account::USAGE_LIMITS["free"], @account.effective_agent_runs_limit
+      assert_equal 1, @account.seat_limit
+      assert_equal Account::TRACE_RETENTION["pro"], @account.trace_retention
+      assert reports.any? { |error| error.is_a?(Account::UnknownPrice) }
+    end
   end
 
   test "a past_due subscription keeps its plan while Stripe retries the payment" do
-    subscribe(@account, price_id: "price_custom_monthly", status: "past_due")
+    subscribe(@account, price_id: "price_custom_monthly", status: "past_due", current_period_start: 5.days.ago)
 
     assert @account.subscribed?
-    assert_equal "custom", @account.current_plan.slug
+    assert_equal "example", @account.current_plan.slug
     assert_not @account.paid_subscriber?, "past_due is entitled, not paid up"
+  end
+
+  test "a subscription left past_due beyond the grace period stops conferring its plan" do
+    subscribe(@account, price_id: "price_custom_monthly", status: "past_due",
+      current_period_start: (Account::PAST_DUE_GRACE + 1.day).ago)
+
+    assert_not @account.subscribed?
+    assert_equal "free", @account.current_plan.slug
+    assert_equal Account::TRACE_LIMITS["free"], @account.effective_trace_limit
+    assert_equal 90.days, @account.trace_retention, "retention still gets its grace period"
+  end
+
+  test "the past_due grace period runs out as time passes" do
+    subscribe(@account, price_id: "price_custom_monthly", status: "past_due", current_period_start: 1.day.ago)
+
+    assert_equal "example", @account.current_plan.slug
+    travel Account::PAST_DUE_GRACE do
+      assert_equal "free", @account.current_plan.slug
+    end
   end
 
   test "a canceled or unpaid subscription ends the plan" do
@@ -61,7 +111,7 @@ class AccountBillingTest < ActiveSupport::TestCase
     subscribe(@account, price_id: "price_custom_monthly", status: "canceled", ends_at: 2.days.ago)
 
     assert_equal "free", @account.current_plan.slug
-    assert_equal 400.days, @account.trace_retention
+    assert_equal 90.days, @account.trace_retention
 
     travel Account::RETENTION_GRACE do
       assert_equal Account::TRACE_RETENTION["free"], @account.trace_retention
@@ -73,6 +123,23 @@ class AccountBillingTest < ActiveSupport::TestCase
 
     assert_not plan.valid?
     assert_includes plan.errors[:limits].join, "unknown keys: bogus"
-    assert_includes plan.errors[:limits].join, "whole numbers"
+    assert_includes plan.errors[:limits].join, "traces must be a whole number"
+  end
+
+  test "retention_days has no unlimited value: zero or less is refused" do
+    [ 0, -1 ].each do |days|
+      plan = Plan.new(name: "X", slug: "x", limits: { "retention_days" => days })
+
+      assert_not plan.valid?, "retention_days #{days} must not save"
+      assert_includes plan.errors[:limits].join, "retention_days must be a whole number of days, 1 or more"
+    end
+    assert Plan.new(name: "X", slug: "x", limits: { "retention_days" => 1, "traces" => -1 }).valid?
+  end
+
+  test "a stored non-positive retention never becomes a zero or negative window" do
+    @custom_plan.update_column(:limits, { "retention_days" => -1 })
+    subscribe(@account, price_id: "price_custom_monthly")
+
+    assert_equal Account::TRACE_RETENTION["free"], @account.trace_retention
   end
 end

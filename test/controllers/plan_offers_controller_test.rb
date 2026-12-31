@@ -9,18 +9,21 @@ class PlanOffersControllerTest < ActionDispatch::IntegrationTest
   setup do
     create_billing_plans
     @owner = create_user(email: "owner@example.com")
-    @account = create_account(owner: @owner, name: "Partner Workspace")
-    @offer = PlanOffer.issue(account: @account, plan: @custom_plan, billing_starts_on: 30.days.from_now.to_date)
+    @account = create_account(owner: @owner, name: "Example Workspace")
+    @offer = PlanOffer.issue(account: @account, plan: @custom_plan, billing_starts_on: 2.weeks.from_now.to_date)
   end
 
   def with_checkout_stub(&block)
     calls = []
-    original = SubscriptionCheckout.method(:call)
-    SubscriptionCheckout.define_singleton_method(:call) { |**kwargs| calls << kwargs; "https://checkout.stripe.test/s" }
+    original = SubscriptionCheckout.method(:for_offer)
+    SubscriptionCheckout.define_singleton_method(:for_offer) do |offer, **kwargs|
+      calls << kwargs.merge(offer: offer)
+      "https://checkout.stripe.test/s"
+    end
     block.call(calls)
   ensure
-    SubscriptionCheckout.singleton_class.send(:remove_method, :call)
-    SubscriptionCheckout.define_singleton_method(:call, original)
+    SubscriptionCheckout.singleton_class.send(:remove_method, :for_offer)
+    SubscriptionCheckout.define_singleton_method(:for_offer, original)
   end
 
   test "signing in is required, and returns to the offer" do
@@ -29,23 +32,60 @@ class PlanOffersControllerTest < ActionDispatch::IntegrationTest
     assert_redirected_to new_session_path
   end
 
-  test "the owner sees the offer and continues to checkout with the billing start" do
+  test "the owner sees the offer and continues to checkout on the offer's terms" do
     sign_in_as(@owner)
     get plan_offer_path(token: @offer.token)
 
     assert_response :success
-    assert_includes response.body, "Custom for Partner Workspace"
-    assert_includes response.body, "$750 per month"
+    assert_includes response.body, "Example for Example Workspace"
+    assert_includes response.body, "$100 per month"
+    assert_includes response.body, @offer.billing_starts_at.to_date.to_fs(:long)
     assert_equal "no-store", response.headers["Cache-Control"]
 
     with_checkout_stub do |calls|
       post plan_offer_path(token: @offer.token)
 
       assert_redirected_to "https://checkout.stripe.test/s"
-      assert_equal @account, calls.last[:account]
-      assert_equal "price_custom_monthly", calls.last[:price_id]
-      assert_equal @offer.billing_starts_at.to_i, calls.last[:billing_cycle_anchor].to_i
+      assert_equal @offer, calls.last[:offer]
+      assert_equal @account, calls.last[:offer].account
+      assert_equal "price_custom_monthly", calls.last[:offer].price_id
+      assert_equal @offer.billing_starts_at.to_i, calls.last[:offer].billing_cycle_anchor.to_i
     end
+  end
+
+  test "a revoked offer shows the unavailable page and starts no checkout" do
+    sign_in_as(@owner)
+    @offer.revoke!
+
+    with_checkout_stub do |calls|
+      get plan_offer_path(token: @offer.token)
+      assert_response :gone
+      post plan_offer_path(token: @offer.token)
+      assert_response :gone
+      assert_empty calls
+    end
+  end
+
+  test "an offer that has been taken up cannot be redeemed again after the subscription ends" do
+    sign_in_as(@owner)
+    subscribe(@account, price_id: "price_custom_monthly", status: "canceled", ends_at: 1.minute.ago)
+
+    with_checkout_stub do |calls|
+      post plan_offer_path(token: @offer.token)
+
+      assert_response :gone
+      assert_empty calls
+    end
+  end
+
+  test "an earlier checkout that cannot be expired stops the offer's instead of standing in for it" do
+    sign_in_as(@owner)
+    @account.update!(checkout_url: "https://checkout.stripe.test/legacy", checkout_expires_at: 1.hour.from_now)
+
+    post plan_offer_path(token: @offer.token)
+
+    assert_response :conflict
+    assert_includes response.body, "still open"
   end
 
   test "someone other than the workspace owner cannot redeem it" do

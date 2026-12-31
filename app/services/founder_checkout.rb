@@ -9,14 +9,11 @@ class FounderCheckout
   def self.call(account:, success_url:, cancel_url:)
     raise Unavailable, "The #{FounderOffer::PLAN_SLUG} plan is not active" unless FounderOffer.plan
 
-    account.with_lock do
-      raise SubscriptionCheckout::AlreadySubscribed if account.billing_subscription
-
-      customer = account.set_payment_processor(:stripe)
-      customer.checkout(mode: "subscription", line_items: [ line_item ],
-        success_url: success_url, cancel_url: cancel_url,
-        subscription_data: { metadata: { plan_slug: FounderOffer::PLAN_SLUG, pricing: "founder" } }).url
-    end
+    # Shares the workspace's one open Checkout session with the other
+    # checkouts: reused for the founder price, never for anything else.
+    SubscriptionCheckout.session_url(account: account, key: "founder:v#{FounderOffer::VERSION}",
+      success_url: success_url, cancel_url: cancel_url,
+      subscription_data: { metadata: { plan_slug: FounderOffer::PLAN_SLUG, pricing: "founder" } }) { [ line_item ] }
   end
 
   # The founder price by its lookup key. A test-mode Stripe account (staging,

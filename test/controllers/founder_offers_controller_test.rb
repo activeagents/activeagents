@@ -113,7 +113,8 @@ class FounderOffersControllerTest < ActionDispatch::IntegrationTest
     arguments = nil
     checkout = lambda do |params, *|
       arguments = params
-      Stripe::Checkout::Session.construct_from(id: "cs_1", url: "https://checkout.stripe.test/c/founder")
+      Stripe::Checkout::Session.construct_from(id: "cs_1", url: "https://checkout.stripe.test/c/founder",
+        expires_at: 1.day.from_now.to_i)
     end
     with_price("price_founder") do
       with_method(Stripe::Checkout::Session, :create, checkout) do
@@ -127,6 +128,11 @@ class FounderOffersControllerTest < ActionDispatch::IntegrationTest
     assert_equal({ plan_slug: "enterprise", pricing: "founder" }, arguments[:subscription_data][:metadata])
     assert_equal "cus_founder", arguments[:customer]
     assert_equal "free", account.reload.current_plan.slug, "starting checkout grants nothing"
+    assert_equal [ "founder:v#{FounderOffer::VERSION}", "cs_1" ], account.values_at(:checkout_key, :checkout_session_id)
+
+    # A second click reuses the open session: Stripe is not asked again.
+    post "/founders/#{@token}/checkout"
+    assert_redirected_to "https://checkout.stripe.test/c/founder"
   end
 
   test "a test-mode Stripe account without the founder price gets an inline one; live mode refuses" do
@@ -198,7 +204,8 @@ class FounderOffersControllerTest < ActionDispatch::IntegrationTest
     arguments = nil
     checkout = lambda do |params, *|
       arguments = params
-      Stripe::Checkout::Session.construct_from(id: "cs_1", url: "https://checkout.stripe.test/c/founder")
+      Stripe::Checkout::Session.construct_from(id: "cs_1", url: "https://checkout.stripe.test/c/founder",
+        expires_at: 1.day.from_now.to_i)
     end
     with_price("price_founder") do
       with_method(Stripe::Checkout::Session, :create, checkout) do
