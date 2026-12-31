@@ -237,26 +237,69 @@ with Anthropic, as activeagent#578 says.
 
 ### Checking the Claude Code connection form after a dashboard upgrade
 
+> **Pending, not shipped.** This checklist is for a change that is still an
+> open pull request,
+> [activeagent#794](https://github.com/activeagents/activeagent/pull/794). It
+> applies only once all three of these are true: that pull request has
+> merged, a gem release containing it has been published, and this app's
+> `activeagent` and `actionagent` pins (1.9.8 today, which predates it) have
+> been bumped to that release. Until then the form does not show the new
+> guidance and steps 1 and 3 have nothing to check.
+
 The hosted app serves the dashboard bundle from the pinned `actionagent`
-gem. [The credential guidance change](https://github.com/activeagents/activeagent/pull/794)
-ships in that bundle. The current 1.9.8 pin predates it.
+gem, so the change arrives with the pin, in the release PR that updates the
+framework, engine and browser sidecar pins together.
 
-After the first release containing the change, update the framework, engine
-and browser sidecar pins together in the release PR. Check the following in
-staging before promoting the release.
+The wording can still change in review, so this page does not repeat it.
+The copy to check against is the help paragraph under the key field in
+`actionagent/frontend/components/dashboard/ClaudeCodeIntegrationCard.jsx` in
+the activeagent repo, read at the tag the pins were bumped to. Part of that
+paragraph is rendered only in sandbox login mode; the condition is in the
+same file.
 
-1. Open **Settings → Integrations → Claude Code → Connect**. Before typing
-   anything, confirm the form links to the [Claude Console](https://platform.claude.com/)
-   and shows the API key prefix `sk-ant-api…`.
-2. Verify that the form explains that [`claude setup-token`](https://code.claude.com/docs/en/authentication)
-   generates a subscription OAuth token (`sk-ant-oat…`). The hosted key
-   field rejects that token. These checks need no real credential.
-3. In API key mode, verify the form offers no sandbox sign-in instructions.
-   On an installation already using sandbox login, verify the instructions
-   appear alongside the sandbox selector or the link to start a sandbox.
+The two hosted environments run different modes, and the form differs
+between them, so no single environment covers every step:
 
-**Settings → Provider API Keys → Anthropic** configures model calls.
-The Claude Code integration has a separate connection. Check each status
+| Environment | `CLAUDE_CODE_AUTH` | Set in | Button on the Claude Code card |
+| --- | --- | --- | --- |
+| staging | `sandbox_login` | `terraform/environments/staging/incus.auto.tfvars` (`claude_code_auth`) | **Add API key**, or **Update API key** once a key is stored |
+| production | `api_key` | Nothing sets it; `config/initializers/action_agent.rb` defaults to `api_key` | **Connect**, or **Update** once a key is stored |
+
+If either file changes, this table and the steps below change with it. The
+button label is also the quickest way to tell which mode a running
+environment is in.
+
+1. **Staging (sandbox login mode), before promoting.** Open **Settings**,
+   the **Integrations** tab, the **Claude Code** card, then **Add API key**
+   (or **Update API key**). Before typing anything, compare the help
+   paragraph under the field with the released source named above: where an
+   API key comes from, which key prefix is accepted, and which kind of token
+   the field does not store. In this mode the paragraph should also point at
+   the sandbox sign-in, and the sandbox selector or the link to start a
+   sandbox should sit below it. Cancel without saving.
+2. **Staging, the same form: a subscription token is refused.** Paste the
+   made-up string `sk-ant-oat01-not-a-real-token` and press **Save**. The
+   save must fail: `POST /api/provider_keys` answers `422 Unprocessable
+   Entity`, nothing is stored (a key already stored stays as it was), and
+   the form shows the validation error, which begins `Credential must be an
+   Anthropic API key`. The check and its message are the format validation
+   on `credential` in `actionagent/app/models/action_agent/provider_key.rb`
+   (`CLAUDE_CODE_CREDENTIAL`). That validation is already in 1.9.8, so this
+   step can be run today and does not depend on activeagent#794; it is here
+   so the release does not regress it. It behaves the same in API key mode.
+   No real credential is needed for any step.
+3. **API key mode, which staging cannot show.** Before promoting, run the
+   release branch locally with `CLAUDE_CODE_AUTH` unset (`bin/dev`), open
+   **Settings**, the **Integrations** tab, the **Claude Code** card, then
+   **Connect**, and compare the help paragraph with the released source as
+   in step 1. In this mode it must not mention sandbox sign-in, and no
+   sandbox selector appears under the card. After promoting, open the same
+   form on production, confirm the same two things, and cancel without
+   saving.
+
+Model calls are configured somewhere else: **Settings**, the **API Keys**
+tab, the **Provider API Keys** card, the **Anthropic** row. The Claude Code
+card on the **Integrations** tab is a separate connection. Check each status
 independently when diagnosing a failed session.
 
 ## Lifetime
