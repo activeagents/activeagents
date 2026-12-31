@@ -20,7 +20,23 @@ Invitation delivery has no automatic SMTP retry because a network failure can oc
 
 Resolution is deterministic: an active real billing subscription/trial wins, then an active app-managed Pro grant, then a legacy `fake_processor` grant, then Free. Granting or revoking pilot access does not call Stripe or alter a billing subscription. A review date never charges or expires access. There is no automatic conversion.
 
-Pilot workspaces (`access_source == "complimentary_pilot"`) have **no agent run cap**: `effective_agent_runs_limit` returns `-1` while the grant is active, so the quota checker never refuses an execution and the usage API reports `runs_limit: -1`. Pilot clients pay for the evaluation work, and their unthrottled usage is the measurement behind the Pro team plan and pricing. The trace quota and retention stay at Pro. A real paid subscription wins over the grant and brings its cap back; so does revocation or expiration (Free's 25). `/admin/pilots` shows runs and traces this period per workspace ([pilot-uncapped-runs.md](features/pilot-uncapped-runs.md)).
+A pilot workspace runs on the Pro limits (10,000 agent runs and 25,000 traces a month, 14-day retention), exactly like a paying Pro workspace. That is the default and the decision on record: the cap stays unless an administrator raises it for one workspace.
+
+**Run allowance.** A grant can carry an optional monthly run allowance (`pro_access_grants.agent_runs_limit`), set in the grant form on `/admin/pilots` and through no other path:
+
+| Allowance | Effect on the workspace's monthly agent runs |
+|---|---|
+| blank (default) | the plan's cap |
+| a number | that many runs, when it is higher than the plan's cap |
+| `-1` | unlimited, but only while the workspace has a provider key of its own |
+
+- The allowance only raises a limit. `Account#effective_agent_runs_limit` is the larger of what the plan and the grant allow, so a pilot that starts a trial or subscription keeps its allowance, and cancelling changes nothing either.
+- It ends with the grant. An expired or revoked grant confers nothing; revoking also clears the stored value, and any later save of the grant that leaves the field blank returns the workspace to the plan's cap. Invitation acceptance never sets one.
+- **Unlimited is withheld from a workspace with no provider key.** Runs by a workspace without its own key are billed to the platform's provider keys, so with no key stored the plan's cap stays and the admin page says "unlimited, not applied". The check is per workspace, not per provider: a workspace that stored a key for one provider and runs agents on another still uses the platform's key for that other provider. Prefer a number over `-1` when that matters.
+- The trace quota and retention are not affected; they stay at the plan's values.
+- Every change is recorded in the access audit with the allowance, and, like any grant change, sends the owner the usual access notice.
+
+`/admin/pilots` shows, per workspace, runs and traces this period against the effective limits, and the grant's allowance. Background: [features/pilot-uncapped-runs.md](features/pilot-uncapped-runs.md).
 
 `Account#current_plan` supplies effective capabilities, quotas, and retention. `billing_subscription`/`subscribed?` exclude complimentary processors; `paid_subscriber?` additionally excludes trials. `access_source` distinguishes Free, trial, real subscription, app-managed complimentary pilot, and legacy complimentary access. The admin page shows these separately and does not count complimentary list prices as recurring revenue. Its overview shows the latest 100 workspaces/invitations and 50 access events, with first trace/evaluation timestamps from retained data.
 

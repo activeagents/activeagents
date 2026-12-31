@@ -18,7 +18,7 @@ module Admin
     private
 
     def grant_params
-      params.require(:grant).permit(:source, :reason, :starts_at, :review_on, :expires_at)
+      params.require(:grant).permit(:source, :reason, :starts_at, :review_on, :expires_at, :agent_runs_limit)
     end
   end
 end

@@ -1,4 +1,6 @@
 class ProAccessGrant < ApplicationRecord
+  UNLIMITED_RUNS = -1
+
   belongs_to :account
   belongs_to :granted_by, class_name: "User"
   has_many :events, class_name: "ProAccessEvent", dependent: :destroy
@@ -6,6 +8,10 @@ class ProAccessGrant < ApplicationRecord
   validates :source, :reason, :starts_at, :review_on, presence: true
   validates :account_id, uniqueness: true
   validates :source, length: { maximum: 80 }
+  # Monthly agent runs for this workspace: nil keeps the plan's cap (the
+  # default), UNLIMITED_RUNS removes it, any other value is a higher cap.
+  validates :agent_runs_limit, allow_nil: true,
+    numericality: { only_integer: true, greater_than_or_equal_to: -1, other_than: 0, less_than: 2**31 }
   validate :expiration_after_start
 
   def active?(at: Time.current)
