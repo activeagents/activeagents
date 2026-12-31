@@ -33,7 +33,7 @@ function PlansContent({ plans, current_plan, signed_in, email_verified, subscrib
     }
 
     // Enterprise is sold white-glove, not self-serve checkout
-    if (plan.slug === 'enterprise') {
+    if (plan.contact_sales) {
       window.location.href = 'mailto:sales@activeagents.ai?subject=Enterprise%20plan%20inquiry'
       return
     }
@@ -303,9 +303,11 @@ function PlansContent({ plans, current_plan, signed_in, email_verified, subscrib
 
                 <div style={{ marginTop: '16px', display: 'flex', alignItems: 'baseline' }}>
                   <span style={{ fontSize: '36px', fontWeight: '800', color: colors.textPrimary }}>
-                    ${billingInterval === 'annual' ? plan.annual_price_dollars : plan.price_dollars}
+                    {plan.contact_sales
+                      ? 'Contact us'
+                      : `$${billingInterval === 'annual' ? plan.annual_price_dollars : plan.price_dollars}`}
                   </span>
-                  {!plan.free && (
+                  {!plan.free && !plan.contact_sales && (
                     <span style={{ marginLeft: '4px', fontSize: '20px', fontWeight: '600', color: colors.textSecondary }}>
                       /{billingInterval === 'annual' ? 'yr' : 'mo'}
                     </span>
@@ -406,7 +408,7 @@ function PlansContent({ plans, current_plan, signed_in, email_verified, subscrib
                       backgroundColor: plan.slug === 'pro' ? '#ef4444' : (darkMode ? '#374151' : '#1f2937')
                     }}
                   >
-                    {plan.slug === 'enterprise' ? 'Contact Sales' : 'Subscribe'}
+                    {plan.contact_sales ? 'Contact us' : 'Subscribe'}
                   </button>
                 )}
               </div>

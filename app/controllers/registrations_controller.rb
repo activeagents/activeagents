@@ -72,7 +72,7 @@ class RegistrationsController < ApplicationController
     end
 
     # Create user with temporary password (will be set during profile completion)
-    @user = User.new(email_address: email, signup_source: "public_signup")
+    @user = User.new(email_address: email, signup_source: signup_source)
     @user.assign_random_password
 
     if @user.save_with_workspace
@@ -96,7 +96,7 @@ class RegistrationsController < ApplicationController
 
   # Full registration from form (with password)
   def create_from_form
-    @user = User.new(user_params.merge(signup_source: "public_signup"))
+    @user = User.new(user_params.merge(signup_source: signup_source))
 
     if @user.save_with_workspace
       # Send verification email
@@ -109,6 +109,12 @@ class RegistrationsController < ApplicationController
     else
       render :new, status: :unprocessable_entity
     end
+  end
+
+  # Someone who signs up after opening the Founders Edition link keeps the
+  # offer through verification and onboarding (see FounderOffer).
+  def signup_source
+    FounderOffer.valid_token?(session[:founder_offer_token]) ? FounderOffer::SIGNUP_SOURCE : "public_signup"
   end
 
   def user_params

@@ -1,0 +1,27 @@
+<p class="pilot-eyebrow">Founders Edition</p>
+<h1>ActiveAgent Enterprise for founders</h1>
+<p class="pilot-muted">A private offer for early customers. Please don't share this link.</p>
+
+<section class="pilot-card">
+  <h2>$<%= FounderOffer.price_dollars %> per month</h2>
+  <p>The full Enterprise plan at founder pricing: unlimited seats, unlimited agent runs and traces, and 400-day trace retention. Billed monthly through Stripe. Cancel any time from your workspace's Subscription page.</p>
+
+  <% if !Current.user %>
+    <p>Create your ActiveAgents account, or sign in, and you'll come straight back here to subscribe.</p>
+    <p>
+      <%= link_to "Create an account", new_registration_path, class: "pilot-button" %>
+      &nbsp;or&nbsp; <%= link_to "sign in", new_session_path %>
+    </p>
+  <% elsif !Current.user.email_verified? %>
+    <p>Verify your email address first, then open this link again.</p>
+    <p><%= link_to "Continue to verification", pending_verification_path %></p>
+  <% elsif !@owner %>
+    <p>Only a workspace's owner can subscribe. Ask the owner of <strong><%= @account&.name || "your workspace" %></strong> to open this link.</p>
+  <% elsif @account.billing_subscription %>
+    <p><strong><%= @account.name %></strong> already has a subscription.</p>
+    <p><%= link_to "Manage subscription", subscriptions_path %></p>
+  <% else %>
+    <p>You're subscribing the workspace <strong><%= @account.name %></strong>, signed in as <%= Current.user.email_address %>.</p>
+    <%= button_to "Continue to secure checkout", founder_offer_checkout_path(params[:token]), data: { turbo: false } %>
+  <% end %>
+</section>
