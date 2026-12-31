@@ -14,6 +14,7 @@ class Account < ApplicationRecord
   has_many :provider_keys, class_name: "ActionAgent::ProviderKey", dependent: :destroy
   has_one :github_connection, class_name: "ActionAgent::GithubConnection", dependent: :destroy
   has_one :pro_access_grant, dependent: :destroy
+  has_many :plan_offers, dependent: :delete_all
   # A pilot invitation records how the workspace came to have Pro, so it
   # blocks deleting the workspace. Teammate invitations go with it.
   has_many :pilot_invitations, -> { pilot }, class_name: "WorkspaceInvitation", dependent: :restrict_with_error
@@ -72,12 +73,12 @@ class Account < ApplicationRecord
   end
 
   # fake_processor and app-managed grants confer access, never paid status.
-  # A past_due subscription still counts: Stripe is retrying the payment, and
-  # its dunning settings cancel the subscription (ending access) if retries
-  # fail. Dropping to Free on the first failed renewal would cut seats and
-  # shorten retention for a customer whose card merely expired.
+  # A past_due subscription still counts for PAST_DUE_GRACE: Stripe is
+  # retrying the payment, and dropping to Free on the first failed renewal
+  # would cut seats and shorten retention for a customer whose card merely
+  # expired.
   def billing_subscription
-    pay_customers.where.not(processor: "fake_processor").flat_map(&:subscriptions).find { |subscription| entitled?(subscription) }
+    stripe_subscriptions.find { |subscription| entitled?(subscription) }
   end
 
   def complimentary_subscription
@@ -86,6 +87,13 @@ class Account < ApplicationRecord
 
   def subscribed?
     billing_subscription.present?
+  end
+
+  # The first Stripe subscription created for this workspace since +time+,
+  # whatever its status now, or nil. A PlanOffer uses this to tell that it
+  # has been taken up.
+  def first_subscription_since(time)
+    stripe_subscriptions.select { |subscription| subscription.created_at >= time }.min_by(&:created_at)
   end
 
   def paid_subscriber?
@@ -101,18 +109,34 @@ class Account < ApplicationRecord
   end
 
   def current_plan
-    return plan_for_subscription(billing_subscription) if billing_subscription
+    if (subscription = billing_subscription)
+      return plan_for_subscription(subscription) || unknown_price_plan(subscription)
+    end
     return Plan.find_by!(slug: "pro") if pro_access_grant&.active?
     return Plan.find_by(slug: complimentary_subscription.processor_plan) || Plan.free.first if complimentary_subscription
     Plan.free.first
   end
 
+  # A subscription at a price no plan lists (founder pricing sold through a
+  # Stripe Payment Link) names its plan in the subscription's metadata, which
+  # only the Stripe account can set. See PaymentLinkCheckout.
+  def negotiated_plan(subscription)
+    slug = (subscription.metadata || {})["plan_slug"]
+    Plan.find_by(slug: slug) if slug.present?
+  end
+
   # How long this workspace's traces are kept. A workspace that just lost
   # paid or pilot access keeps the longer window for RETENTION_GRACE, so a
-  # cancellation (or a lapsed card) never triggers an immediate purge.
+  # cancellation (or a lapsed card) never triggers an immediate purge. A
+  # subscription whose plan cannot be told (see unknown_price_plan) gets
+  # Free's limits but keeps Pro's window: limits can be put right afterwards,
+  # deleted traces cannot.
   def trace_retention
     windows = [ retention_for(current_plan) ]
     windows << retention_for(Plan.find_by(slug: "pro")) if pro_access_grant&.retention_grace?
+    if (subscription = billing_subscription) && plan_for_subscription(subscription).nil?
+      windows << retention_for(Plan.find_by(slug: "pro"))
+    end
     if (lapsed = recently_lapsed_subscription)
       windows << retention_for(plan_for_subscription(lapsed))
     end
@@ -120,6 +144,13 @@ class Account < ApplicationRecord
   end
 
   RETENTION_GRACE = 14.days
+
+  # How long a past_due subscription keeps its plan, counted from the start
+  # of the unpaid period. Stripe's retry schedule and what it does once
+  # retries run out are settings of the Stripe account, which this app cannot
+  # read, so the entitlement is capped here as well: a subscription Stripe
+  # leaves past_due indefinitely stops conferring the plan after this long.
+  PAST_DUE_GRACE = 30.days
 
   # Thrown away by the error reporter's throttle below; never raised.
   class UnknownPrice < StandardError; end
@@ -242,20 +273,36 @@ class Account < ApplicationRecord
 
   private
 
-  def entitled?(subscription)
-    subscription.active? || subscription.past_due?
+  def stripe_subscriptions
+    pay_customers.where.not(processor: "fake_processor").flat_map(&:subscriptions)
   end
 
-  # The plan a Stripe subscription pays for, read from its first item's price
-  # (Pay's processor_plan). A price no plan row names is a configuration
-  # error, not a reason to strand a paying customer on Free (1 seat, 3-day
-  # retention, whose job would then delete their traces), so it reads as Pro
-  # and is reported.
+  def entitled?(subscription)
+    return true if subscription.active?
+    # Stripe opens the new billing period before it attempts the charge, so
+    # the period's start is when the unpaid invoice fell due. A row Pay has
+    # not given a period falls back to its last sync.
+    subscription.past_due? &&
+      (subscription.current_period_start || subscription.updated_at) > PAST_DUE_GRACE.ago
+  end
+
+  # The plan a Stripe subscription pays for: the plan row that lists its
+  # price (Pay's processor_plan, the first item's price), else the plan its
+  # metadata names (founder pricing and payment links, see negotiated_plan).
+  # nil when neither tells.
   def plan_for_subscription(subscription)
-    Plan.for_price(subscription.processor_plan) || begin
-      report_unknown_price(subscription)
-      Plan.find_by(slug: "pro") || Plan.free.first
-    end
+    Plan.for_price(subscription.processor_plan) || negotiated_plan(subscription)
+  end
+
+  # A subscription whose plan cannot be told is a configuration error or a
+  # subscription to something else in the same Stripe account. It gets Free,
+  # as it always has, so that an unrelated subscription never confers paid
+  # limits, and it is reported so that a customer paying for a plan whose
+  # price was never recorded is noticed. trace_retention keeps their traces
+  # meanwhile.
+  def unknown_price_plan(subscription)
+    report_unknown_price(subscription)
+    Plan.free.first
   end
 
   def report_unknown_price(subscription)
@@ -263,7 +310,8 @@ class Account < ApplicationRecord
     key = "account:#{id}:unknown_price:#{subscription.processor_plan}"
     return unless Rails.cache.write(key, true, unless_exist: true, expires_in: 1.hour)
     Rails.error.report(UnknownPrice.new("Subscription #{subscription.processor_id} pays for price " \
-      "#{subscription.processor_plan.inspect}, which no plan names; treating it as Pro"),
+      "#{subscription.processor_plan.inspect}, which no plan lists and whose metadata names no plan; " \
+      "treating the workspace as Free"),
       handled: true, context: { account_id: id })
   end
 
@@ -271,7 +319,7 @@ class Account < ApplicationRecord
   # within RETENTION_GRACE, or nil.
   def recently_lapsed_subscription
     since = RETENTION_GRACE.ago
-    pay_customers.where.not(processor: "fake_processor").flat_map(&:subscriptions)
+    stripe_subscriptions
       .reject { |subscription| entitled?(subscription) }
       .select { |subscription| (subscription.ends_at || subscription.updated_at) >= since }
       .max_by { |subscription| subscription.ends_at || subscription.updated_at }
@@ -285,7 +333,9 @@ class Account < ApplicationRecord
 
   def retention_for(plan)
     days = plan&.limit("retention_days")
-    return days.days if days
+    # Plan validates this as 1 or more; a row that slipped past must not
+    # become a zero or negative window, which would delete everything.
+    return days.days if days&.positive?
     TRACE_RETENTION.fetch(plan&.slug.to_s) { TRACE_RETENTION.fetch("free") }
   end
 end

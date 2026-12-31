@@ -154,8 +154,10 @@ namespace :static do
     FileUtils.rm_rf(output_dir)
     FileUtils.mkdir_p(output_dir)
 
-    # Render the landing page
-    html = ApplicationController.render(
+    # Render the landing page. The landing header asks authenticated?, which
+    # reads a signed cookie; a bare renderer has no key generator in its
+    # request env, so give it the app's.
+    html = ApplicationController.renderer.new(Rails.application.env_config).render(
       template: "pages/home",
       layout: "landing_static",
       assigns: {}
