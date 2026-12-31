@@ -40,7 +40,7 @@ class FounderOffersControllerTest < ActionDispatch::IntegrationTest
       password_confirmation: "password123" } }
     user = User.find_by!(email_address: "new@example.com")
     assert_equal "founder_offer", user.signup_source
-    user.primary_account.pay_customers.create!(processor: "stripe", processor_id: "cus_new", default: true)
+    user.primary_account.set_payment_processor(:stripe, processor_id: "cus_new")
 
     get "/verify_email", params: { token: user.email_verification_token }
     follow_redirect!
@@ -57,7 +57,7 @@ class FounderOffersControllerTest < ActionDispatch::IntegrationTest
 
   test "the offer survives verifying in a browser that never saw the link" do
     user = create_user(email: "new@example.com", signup_source: "founder_offer")
-    create_account(owner: user).pay_customers.create!(processor: "stripe", processor_id: "cus_new", default: true)
+    create_account(owner: user).set_payment_processor(:stripe, processor_id: "cus_new")
     sign_in_as(user)
 
     get "/complete_profile"
@@ -107,7 +107,7 @@ class FounderOffersControllerTest < ActionDispatch::IntegrationTest
 
   test "checkout sends the workspace owner to Stripe at the founder price with the plan in metadata" do
     account = create_account(owner: create_user(email: "founder@example.com"))
-    account.pay_customers.create!(processor: "stripe", processor_id: "cus_founder", default: true)
+    account.set_payment_processor(:stripe, processor_id: "cus_founder")
     sign_in_as(account.owner)
 
     arguments = nil
