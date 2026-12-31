@@ -30,8 +30,11 @@ class PlanPriceBinding
     check!(price.dig(:recurring, :interval) == STRIPE_INTERVALS[@interval] && price.dig(:recurring, :interval_count) == 1,
       "The price does not bill every #{STRIPE_INTERVALS[@interval]}")
     check!(price[:unit_amount] == amount, "The price is #{price[:unit_amount]} cents; #{@plan.slug} is #{amount}")
+    # One unit must bill the whole amount: a quantity transformation can round a quantity of 1 down to nothing.
+    check!(price[:transform_quantity].blank?, "The price transforms its quantity; the plan's price must bill one unit as is")
+    check_ownership!
 
-    @plan.update!((@interval == "annual" ? :stripe_annual_price_id : :stripe_monthly_price_id) => @price_id)
+    @plan.update!(column => @price_id)
     { plan: @plan.slug, interval: @interval, price_id: @price_id, livemode: price[:livemode] }
   rescue Stripe::StripeError => error
     # Error bodies can contain request data; keep credentials out of job logs.
@@ -39,6 +42,24 @@ class PlanPriceBinding
   end
 
   private
+
+  def column
+    @interval == "annual" ? :stripe_annual_price_id : :stripe_monthly_price_id
+  end
+
+  # A subscription is matched to its plan by price alone, so a price belongs
+  # to one plan, and a plan's price is not replaced while subscriptions still
+  # pay the old one: they would stop resolving to the plan.
+  def check_ownership!
+    taken = Plan.where.not(id: @plan.id)
+      .where("stripe_monthly_price_id = :id OR stripe_annual_price_id = :id", id: @price_id).pick(:slug)
+    check!(taken.nil?, "The price already belongs to the #{taken} plan")
+
+    current = @plan[column]
+    return if current.blank? || current == @price_id
+    check!(!Pay::Subscription.where(processor_plan: current).exists?,
+      "#{@plan.slug} has subscriptions at its current #{@interval} price #{current}; create a plan with a new slug for the new price")
+  end
 
   def check!(condition, message)
     raise Mismatch, message unless condition

@@ -77,8 +77,13 @@ class Account < ApplicationRecord
   # retrying the payment, and dropping to Free on the first failed renewal
   # would cut seats and shorten retention for a customer whose card merely
   # expired.
+  #
+  # With more than one, a subscription in good standing wins over a past_due
+  # one, and the newest wins among equals, so the plan, the retention window
+  # and what Cancel acts on do not depend on the order rows come back in.
   def billing_subscription
-    stripe_subscriptions.find { |subscription| entitled?(subscription) }
+    subscriptions = stripe_subscriptions.sort_by(&:created_at).reverse
+    subscriptions.find(&:active?) || subscriptions.find { |subscription| entitled?(subscription) }
   end
 
   def complimentary_subscription
@@ -137,9 +142,7 @@ class Account < ApplicationRecord
     if (subscription = billing_subscription) && plan_for_subscription(subscription).nil?
       windows << retention_for(Plan.find_by(slug: "pro"))
     end
-    if (lapsed = recently_lapsed_subscription)
-      windows << retention_for(plan_for_subscription(lapsed))
-    end
+    recently_lapsed_subscriptions.each { |lapsed| windows << retention_for(plan_for_subscription(lapsed)) }
     windows.max
   end
 
@@ -315,14 +318,19 @@ class Account < ApplicationRecord
       handled: true, context: { account_id: id })
   end
 
-  # The most recent Stripe subscription that stopped conferring access
-  # within RETENTION_GRACE, or nil.
-  def recently_lapsed_subscription
+  # Statuses of a checkout that never became a subscription: it conferred
+  # nothing, so it leaves no retention to keep.
+  NEVER_ENTITLED = %w[incomplete incomplete_expired].freeze
+
+  # The Stripe subscriptions that stopped conferring access within
+  # RETENTION_GRACE. The longest of their windows is kept, so a later failed
+  # attempt at a smaller plan does not shorten the grace of the plan that
+  # just ended.
+  def recently_lapsed_subscriptions
     since = RETENTION_GRACE.ago
     stripe_subscriptions
-      .reject { |subscription| entitled?(subscription) }
+      .reject { |subscription| entitled?(subscription) || NEVER_ENTITLED.include?(subscription.status) }
       .select { |subscription| (subscription.ends_at || subscription.updated_at) >= since }
-      .max_by { |subscription| subscription.ends_at || subscription.updated_at }
   end
 
   # The plan row's own limit for +key+ when it sets one, else the slug

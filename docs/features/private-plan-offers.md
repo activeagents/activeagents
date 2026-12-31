@@ -63,13 +63,17 @@ therefore keep working side by side.
   price and amount at that moment, billing start, expiry) and prints
   `/plan_offer?token=...`. The token is the offer's signed id (purpose
   `plan_offer`).
-- Only the named workspace's owner (signed in, verified) can redeem it. It
-  stops working when it expires, when it is revoked, once the workspace has
+- Only the named workspace's owner (signed in, verified) can open or redeem
+  it; anyone else holding the link sees a page that names neither the
+  workspace nor the terms. The token is not sent to Stripe: the return
+  address from Checkout has no token and the offer is found again from the
+  browser's session. It stops working when it expires, when it is revoked, once the workspace has
   started a subscription after it was issued (so it cannot be replayed after
   a cancellation), and if the plan is deactivated or its price is unbound or
   replaced.
 - `bin/rails billing:offers [ACCOUNT_ID=]` lists offers with their state.
-  `bin/rails billing:revoke_offer OFFER_ID=` withdraws one.
+  `bin/rails billing:revoke_offer OFFER_ID=` withdraws one and expires the
+  Checkout session opened for it, if one is still open.
 - A billing start sends `subscription_data.billing_cycle_anchor` with
   `proration_behavior: "none"`: the workspace subscribes at checkout and is
   first charged on that date. The start must be in the future and at most
@@ -80,7 +84,10 @@ therefore keep working side by side.
 - `bin/rails billing:bind_price PLAN=slug PRICE_ID=price_... [INTERVAL=monthly]`
   reads the price from Stripe and records it only if it is an active,
   licensed, recurring USD price for the plan's amount and interval, in the
-  key's mode (test or live).
+  key's mode (test or live), with no quantity transformation. A price
+  belongs to one plan, and a plan's price is not replaced while
+  subscriptions still pay the old one (they are matched to the plan by
+  price): create a plan with a new slug for new terms.
 
 **Checkout sessions** (`SubscriptionCheckout`)
 - A workspace has one open Checkout session. `accounts.checkout_key` records
@@ -110,7 +117,13 @@ therefore keep working side by side.
   the Stripe account's retry settings are. `paid_subscriber?` stays false
   while past due.
 - After a subscription ends, trace retention keeps the lapsed plan's window
-  for 14 days (`Account::RETENTION_GRACE`), as pilot grants already did.
+  for 14 days (`Account::RETENTION_GRACE`), as pilot grants already did. The
+  longest window among recently ended subscriptions is kept, and a checkout
+  that never completed counts for nothing.
+- With several subscriptions on a workspace, one in good standing wins over
+  a past-due one and the newest wins among equals.
+- A plan cannot be changed while the subscription is past due: the swap
+  would prorate against a period that has not been paid for.
 
 ## Operating it
 
@@ -138,8 +151,18 @@ but a subscription left past due is still open in Stripe.
 - Stripe Tax (`automatic_tax`) and address collection in Checkout.
 - An admin UI for offers; the rake tasks are the interface for now.
 - A new checkout is refused only while a subscription confers access. A
-  subscription past the past-due grace no longer does, so the workspace
-  could start a second one; cancel the old subscription in Stripe first.
+  subscription that is unpaid, or past the past-due grace, no longer does,
+  so the workspace could start a second one; cancel the old subscription in
+  Stripe first.
+- Checkout attempts are not reconciled with Stripe. A session paid moments
+  before it lapses, whose webhook is late, does not stop a new session from
+  opening; and the workspace row stays locked across the Stripe calls that
+  expire and open sessions. A durable attempt record with an idempotency key
+  would close both.
+- An open Checkout session outlives its offer's expiry by up to a day
+  (revoking the offer does expire it).
+- The retention grace of an ended subscription with no end date is counted
+  from its last sync, which later webhooks can move.
 
 ## Tests
 

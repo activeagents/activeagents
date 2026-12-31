@@ -88,8 +88,12 @@ class PlanOffer < ApplicationRecord
     revoked_at.nil? && redeemed_at.nil? && plan.active? && plan.stripe_price_id(interval) == stripe_price_id
   end
 
+  # Withdraws the offer and closes the Checkout session opened for it, if
+  # one is still open, so it cannot be paid after all. The offer stays
+  # revoked even when Stripe refuses to expire the session (it raises then).
   def revoke!
     update!(revoked_at: Time.current) unless revoked_at
+    SubscriptionCheckout.close_for_offer(self)
   end
 
   # An offer is used once the workspace has started a Stripe subscription

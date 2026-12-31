@@ -90,10 +90,15 @@ namespace :billing do
     end
   end
 
-  desc "Withdraw one offer link (OFFER_ID=); its plan and other offers are untouched"
+  desc "Withdraw one offer link and its open Checkout session (OFFER_ID=); its plan and other offers are untouched"
   task revoke_offer: :environment do
     offer = PlanOffer.find_by(id: ENV.fetch("OFFER_ID") { abort "OFFER_ID is required" }) || abort("No such offer")
-    offer.revoke!
+    begin
+      offer.revoke!
+    rescue Stripe::StripeError => error
+      warn "The offer is revoked, but its open Checkout session could not be expired " \
+           "(#{error.class.name}); check the workspace's sessions in Stripe"
+    end
     puts "PLAN_OFFER_REVOKED #{JSON.generate(id: offer.id, account_id: offer.account_id, status: offer.status)}"
   end
 end

@@ -85,17 +85,53 @@ class PlanOffersControllerTest < ActionDispatch::IntegrationTest
     assert_includes response.body, "still open"
   end
 
-  test "someone other than the workspace owner cannot redeem it" do
-    member = create_user
-    @account.account_memberships.create!(user: member, role: "admin")
-    sign_in_as(member)
+  test "the offer page is found again without the token, as when returning from Stripe" do
+    sign_in_as(@owner)
+    get plan_offer_path(token: @offer.token)
+    get plan_offer_path
+
+    assert_response :success
+    assert_includes response.body, "Example for Example Workspace"
 
     with_checkout_stub do |calls|
       post plan_offer_path(token: @offer.token)
-
-      assert_response :forbidden
-      assert_empty calls
+      assert_not_includes calls.last[:cancel_url], "token", "the token is not sent to Stripe"
     end
+  end
+
+  test "someone other than the workspace owner can neither redeem the offer nor read its terms" do
+    member = create_user
+    @account.account_memberships.create!(user: member, role: "admin")
+    stranger = create_user
+    create_account(owner: stranger)
+
+    [ member, stranger ].each do |user|
+      sign_in_as(user)
+
+      with_checkout_stub do |calls|
+        get plan_offer_path(token: @offer.token)
+        assert_response :forbidden
+        assert_not_includes response.body, "Example Workspace"
+        assert_not_includes response.body, "$100"
+
+        post plan_offer_path(token: @offer.token)
+        assert_response :forbidden
+        assert_not_includes response.body, "Example Workspace"
+        assert_empty calls
+      end
+      delete "/session"
+    end
+  end
+
+  test "a plan cannot be changed while the last payment is outstanding" do
+    sign_in_as(@owner)
+    subscribe(@account, price_id: "price_custom_monthly", status: "past_due", created_at: 40.days.ago,
+      current_period_start: 2.days.ago)
+
+    patch "/subscriptions/change_plan", params: { plan_id: @pro_plan.id }
+
+    assert_redirected_to subscriptions_path
+    assert_includes flash[:alert], "still outstanding"
   end
 
   test "a forged or expired token shows the unavailable page" do

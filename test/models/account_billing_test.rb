@@ -100,6 +100,39 @@ class AccountBillingTest < ActiveSupport::TestCase
     end
   end
 
+  test "a subscription in good standing wins over an older past_due one, whatever the row order" do
+    subscribe(@account, price_id: "price_pro_monthly", status: "past_due", created_at: 20.days.ago,
+      current_period_start: 5.days.ago)
+    current = subscribe(@account, price_id: "price_custom_monthly", created_at: 1.day.ago)
+
+    assert_equal current, @account.billing_subscription
+    assert_equal "example", @account.current_plan.slug
+    assert @account.paid_subscriber?
+    assert_equal 90.days, @account.trace_retention
+  end
+
+  test "the newest subscription wins among several in good standing" do
+    newest = subscribe(@account, price_id: "price_custom_monthly", created_at: 1.day.ago)
+    subscribe(@account, price_id: "price_pro_monthly", created_at: 20.days.ago)
+
+    assert_equal newest, @account.billing_subscription
+  end
+
+  test "a later checkout that never completed does not shorten a lapsed plan's retention grace" do
+    subscribe(@account, price_id: "price_custom_monthly", status: "canceled", ends_at: 1.day.ago, created_at: 40.days.ago)
+    subscribe(@account, price_id: "price_pro_monthly", status: "incomplete")
+    subscribe(@account, price_id: "price_pro_monthly", status: "canceled", ends_at: 1.hour.ago)
+
+    assert_equal "free", @account.current_plan.slug
+    assert_equal 90.days, @account.trace_retention
+  end
+
+  test "a checkout that never completed leaves no retention grace of its own" do
+    subscribe(@account, price_id: "price_custom_monthly", status: "incomplete_expired")
+
+    assert_equal Account::TRACE_RETENTION["free"], @account.trace_retention
+  end
+
   test "a canceled or unpaid subscription ends the plan" do
     subscribe(@account, price_id: "price_custom_monthly", status: "unpaid")
 
@@ -124,6 +157,16 @@ class AccountBillingTest < ActiveSupport::TestCase
     assert_not plan.valid?
     assert_includes plan.errors[:limits].join, "unknown keys: bogus"
     assert_includes plan.errors[:limits].join, "traces must be a whole number"
+  end
+
+  test "plan limits must be a JSON object" do
+    [ [], [ 1 ], "traces", 5 ].each do |limits|
+      plan = Plan.new(name: "X", slug: "x", limits: limits)
+
+      assert_not plan.valid?, "#{limits.inspect} must not save"
+      assert_includes plan.errors[:limits].join, "must be a JSON object"
+      assert_nil plan.limit("traces")
+    end
   end
 
   test "retention_days has no unlimited value: zero or less is refused" do

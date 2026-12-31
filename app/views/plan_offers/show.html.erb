@@ -17,11 +17,6 @@
     <% end %>
     <p class="pilot-muted">Payment is handled by Stripe. You can update your card or cancel from Subscription at any time.</p>
 
-    <% if @offer.redeemable_by?(Current.user) %>
-      <%= button_to "Continue to checkout", plan_offer_path(token: @offer.token), method: :post, class: "pilot-button" %>
-    <% else %>
-      <p>This offer is for the owner of <strong><%= @offer.account.name %></strong>. Sign in as the workspace owner to continue.</p>
-      <%= button_to "Sign out", session_path, method: :delete %>
-    <% end %>
+    <%= button_to "Continue to checkout", plan_offer_path(token: @offer.token), method: :post, class: "pilot-button" %>
   </div>
 </div>

@@ -62,6 +62,17 @@ class SubscriptionCheckout
   end
   private_class_method :reusable?
 
+  # Expires the workspace's open session if it was opened for +offer+.
+  def self.close_for_offer(offer)
+    account = offer.account
+    account.with_lock do
+      next unless account.checkout_key.to_s.start_with?("offer:#{offer.id}:")
+      expire_session(account.checkout_session_id) if account.checkout_session_id && account.checkout_expires_at&.future?
+      account.update!(checkout_url: nil, checkout_expires_at: nil, checkout_key: nil, checkout_price_id: nil,
+        checkout_session_id: nil)
+    end
+  end
+
   def self.expire_session(session_id)
     Stripe::Checkout::Session.expire(session_id)
   end

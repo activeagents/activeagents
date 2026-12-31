@@ -1,27 +1,24 @@
 # The page a PlanOffer link opens: the workspace's owner reviews the offer and
 # continues to Stripe Checkout for that plan. Signing in is required, and the
-# token alone grants nothing: only the named workspace's owner can redeem it,
-# and a revoked, used or expired offer shows the unavailable page.
+# token alone grants nothing: only the named workspace's owner can see or
+# redeem it, and a revoked, used or expired offer shows the unavailable page.
 class PlanOffersController < ApplicationController
   layout "pilot"
   before_action :private_response
   before_action :require_verified_user!
   before_action :load_offer
+  before_action :require_owner
   rate_limit to: 10, within: 3.minutes, only: :create
 
   def show
   end
 
   def create
-    unless @offer.redeemable_by?(Current.user)
-      render :show, status: :forbidden
-      return
-    end
-
     # Land the success page on the offered workspace, whichever was selected.
     Current.session.update!(account: @offer.account)
-    checkout_url = SubscriptionCheckout.for_offer(offer: @offer,
-      success_url: subscriptions_url, cancel_url: plan_offer_url(token: @offer.token))
+    # Stripe is given a return address without the token; load_offer finds
+    # the offer again from this browser's session.
+    checkout_url = SubscriptionCheckout.for_offer(offer: @offer, success_url: subscriptions_url, cancel_url: plan_offer_url)
     redirect_to checkout_url, allow_other_host: true
   rescue SubscriptionCheckout::AlreadySubscribed
     redirect_to subscriptions_path, alert: "This workspace already has a subscription. Contact us to change it."
@@ -43,8 +40,17 @@ class PlanOffersController < ApplicationController
   end
 
   def load_offer
-    @offer = PlanOffer.find!(params[:token])
+    token = params[:token].presence || session[:plan_offer_token]
+    @offer = PlanOffer.find!(token)
+    session[:plan_offer_token] = token
   rescue PlanOffer::Invalid
+    session.delete(:plan_offer_token)
     render :unavailable, status: :gone
+  end
+
+  # The terms are for the workspace's owner alone: anyone else holding the
+  # link learns neither the workspace nor what it was offered.
+  def require_owner
+    render :not_owner, status: :forbidden unless @offer.redeemable_by?(Current.user)
   end
 end

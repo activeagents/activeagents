@@ -48,6 +48,26 @@ class PlanPriceBindingTest < ActiveSupport::TestCase
     assert_equal "price_custom_monthly", @custom_plan.reload.stripe_monthly_price_id
   end
 
+  test "refuses a price that transforms its quantity" do
+    assert_raises(PlanPriceBinding::Mismatch) { bind(stripe_price(transform_quantity: { divide_by: 10, round: "down" })) }
+    assert_equal "price_custom_monthly", @custom_plan.reload.stripe_monthly_price_id
+  end
+
+  test "refuses a price another plan already has" do
+    @pro_plan.update!(stripe_annual_price_id: "price_new")
+
+    error = assert_raises(PlanPriceBinding::Mismatch) { bind(stripe_price) }
+    assert_includes error.message, "already belongs to the pro plan"
+  end
+
+  test "refuses to replace a price that subscriptions still pay" do
+    subscribe(create_account(owner: create_user), price_id: "price_custom_monthly", status: "past_due")
+
+    error = assert_raises(PlanPriceBinding::Mismatch) { bind(stripe_price) }
+    assert_includes error.message, "has subscriptions at its current monthly price"
+    assert_equal "price_custom_monthly", @custom_plan.reload.stripe_monthly_price_id
+  end
+
   test "a live key accepts only a live price" do
     assert_raises(PlanPriceBinding::Mismatch) { bind(stripe_price, key: "sk_live_abc") }
     bind(stripe_price(livemode: true), key: "sk_live_abc")

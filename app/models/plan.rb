@@ -61,7 +61,7 @@ class Plan < ApplicationRecord
 
   # The plan's own value for +key+, or nil to use the slug table's.
   def limit(key)
-    limits&.[](key.to_s)
+    limits[key.to_s] if limits.is_a?(Hash)
   end
 
   def stripe_price_id(interval)
@@ -71,7 +71,7 @@ class Plan < ApplicationRecord
   private
 
   def limits_are_known_integers
-    return if limits.blank?
+    return errors.add(:limits, "must be a JSON object") unless limits.is_a?(Hash)
     unknown = limits.keys - LIMIT_KEYS
     errors.add(:limits, "has unknown keys: #{unknown.join(', ')}") if unknown.any?
     limits.slice(*LIMIT_KEYS).each do |key, value|

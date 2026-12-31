@@ -126,6 +126,24 @@ class SubscriptionCheckoutTest < ActiveSupport::TestCase
     end
   end
 
+  test "revoking an offer expires the session opened for it, and only that" do
+    revoked = offer
+    revoked.account = @account
+    offer_checkout(revoked)
+    revoked.revoke!
+
+    assert_equal [ "cs_1" ], @expired
+    assert_nil @account.reload.checkout_url
+    assert_nil @account.checkout_key
+
+    public_url = checkout(@pro_plan, "price_pro_monthly")
+    other = offer
+    other.account = @account
+    other.revoke!
+    assert_equal [ "cs_1" ], @expired, "a session opened for something else is left alone"
+    assert_equal public_url, @account.reload.checkout_url
+  end
+
   test "a session opened before keys were recorded is reused by the public checkout only" do
     @account.update!(checkout_url: "https://checkout.stripe.test/legacy", checkout_expires_at: 1.hour.from_now)
 

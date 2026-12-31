@@ -82,6 +82,11 @@ class SubscriptionsController < ApplicationController
     end
 
     return redirect_to subscriptions_path, alert: "This plan is not available for purchase." if price_id.blank?
+    # A swap prorates against the current period; while that period's invoice
+    # is unpaid, it would credit time that was never paid for.
+    if subscription.past_due?
+      return redirect_to subscriptions_path, alert: "Your last payment is still outstanding. Update your payment method before changing plans."
+    end
     subscription.swap(price_id)
     redirect_to subscriptions_path, notice: "Plan changed to #{plan.name}."
   end
