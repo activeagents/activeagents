@@ -1,6 +1,6 @@
 # Pro catalog provisioning for staging only. This never creates subscriptions.
 # stripe-ruby 13+ replaced StripeClient#execute_request with raw_request, which
-# returns a StripeObject; to_hash gives the same symbol-keyed data as before.
+# returns a Stripe::StripeResponse; its data is the parsed, symbol-keyed body.
 class StagingProBilling
   class ConfigurationError < StandardError; end
 
@@ -81,7 +81,7 @@ class StagingProBilling
 
   def request(method, path, params = {}, idempotency_key: nil)
     opts = idempotency_key ? { idempotency_key: idempotency_key } : {}
-    @client.raw_request(method, path, params: params, opts: opts).to_hash
+    @client.raw_request(method, path, params: params, opts: opts).data
   rescue Stripe::StripeError => error
     # Error bodies can contain request data; keep credentials out of job logs.
     raise ConfigurationError, "Stripe request failed (#{error.class.name}, HTTP #{error.http_status})"
