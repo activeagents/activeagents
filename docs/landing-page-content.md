@@ -89,7 +89,7 @@ self-hosted guide.
 |---|---|---|---|---|---|
 | Free | $0 | 1 / 1 | 250 | 3 days | 25 |
 | Pro Platform | $99 / mo or $995 / yr, 14-day trial | 5 / 1 | 25,000 | 14 days | 10,000 |
-| Enterprise | $269 / mo or $2,690 / yr | Unlimited | 500,000+ | 400 days | Unlimited |
+| Enterprise | Contact us | Unlimited | 500,000+ | 400 days | Unlimited |
 
 The comparison table adds a Self-hosted column and the add-on prices.
 
