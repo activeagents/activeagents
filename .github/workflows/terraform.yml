@@ -52,7 +52,7 @@ jobs:
 
       # Other directories predate terraform fmt and are not formatted yet.
       - name: Format
-        run: terraform fmt -check -recursive terraform/modules/incus-host terraform/environments/sandbox-staging terraform/tests
+        run: terraform fmt -check -recursive terraform/modules/incus-host terraform/environments/sandbox-staging terraform/environments/sandbox-production terraform/tests
 
       - name: Test the incus-host module
         working-directory: terraform/modules/incus-host
@@ -64,6 +64,14 @@ jobs:
 
       - name: Validate each environment
         run: |
-          for environment in staging production sandbox-staging; do
+          for environment in staging production sandbox-staging sandbox-production; do
             (cd "terraform/environments/$environment" && terraform init -backend=false -input=false && terraform validate)
           done
+
+      - name: Test production sandbox wiring
+        working-directory: terraform/environments/sandbox-production
+        run: terraform test
+
+      - name: Test production app sandbox modes
+        working-directory: terraform/environments/production
+        run: terraform test

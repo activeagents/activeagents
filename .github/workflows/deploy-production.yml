@@ -9,6 +9,10 @@ on:
         description: 'Image tag to deploy: a commit SHA from a main build, or a release tag. Default: the build the staging tag points at'
         required: false
         type: string
+      plan_only:
+        description: 'Stop after terraform plan: list what a deploy would change and apply nothing. Use --ref to plan a branch'
+        type: boolean
+        default: false
 
 concurrency:
   group: production-deployment
@@ -203,11 +207,26 @@ jobs:
             -var="image=${{ steps.image.outputs.image }}" \
             -out=tfplan
 
+      # The list of resources the plan touches, where a reviewer sees it
+      # without opening the log. The full diff is in the Terraform Plan step.
+      - name: Summarize the plan
+        working-directory: terraform/environments/production
+        run: |
+          {
+            echo "### Production plan${{ inputs.plan_only && ' (plan only, nothing applied)' || '' }}"
+            echo ""
+            echo '```'
+            terraform show -no-color tfplan | grep -E '^  # |^Plan:|^No changes' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Terraform Apply
+        if: ${{ !inputs.plan_only }}
         working-directory: terraform/environments/production
         run: terraform apply -auto-approve tfplan
 
       - name: Get service URLs
+        if: ${{ !inputs.plan_only }}
         id: deploy
         working-directory: terraform/environments/production
         run: |
@@ -234,8 +253,9 @@ jobs:
     # build-production only runs for releases. On a manual dispatch it is
     # skipped, and a skipped job upstream skips every dependent job unless
     # that job says otherwise, so without this condition migrations never
-    # ran on a dispatched deploy. Run them whenever the deploy itself passed.
-    if: always() && needs.deploy.result == 'success'
+    # ran on a dispatched deploy. Run them whenever the deploy itself passed
+    # and applied something (a plan_only dispatch applies nothing).
+    if: always() && needs.deploy.result == 'success' && !inputs.plan_only
     runs-on: ubuntu-latest
     permissions:
       contents: read

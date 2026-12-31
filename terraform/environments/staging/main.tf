@@ -37,6 +37,7 @@ module "activeagents" {
 
   # Solid Queue in its own always-on instance, as on production. Staging's
   # web instances scale to zero, so without it nothing ran jobs between visits.
+  jobs_cpu       = "1"
   jobs_instances = 1
 
   # Email configuration

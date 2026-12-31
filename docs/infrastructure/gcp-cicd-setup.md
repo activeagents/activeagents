@@ -528,13 +528,25 @@ end
 
 ### Staging
 - `min_instances = 0`: Scale to zero when idle
+- `jobs_cpu = "1"`: one always-allocated Solid Queue instance, 1 vCPU and 2 GiB
 - `db-f1-micro`: Smallest database tier
 - VPC connector: `e2-micro` instances
+- `host_running = false` in `terraform/environments/sandbox-staging/host.auto.tfvars`:
+  the Incus host is stopped between release tests and only its disk is billed
 
 ### Production
-- `min_instances = 1`: Keep warm for fast response
-- `db-custom-2-4096`: Appropriate for production load
+- `min_instances = 0`: the web service scales to zero like staging's, so the
+  first request after an idle period is a cold start. Do not set it back to 1
+  to "keep warm" without accepting the idle charge for a 2 vCPU, 2 GiB instance
+- `jobs_cpu = "1"`: one always-allocated Solid Queue instance, 1 vCPU and 2 GiB.
+  Jobs and cron keep running while the web service is at zero
+- `db-custom-2-4096`, regional: the largest fixed charge in either environment
+- One always-on `e2-standard-4` Incus host in the dedicated sandbox project
+  (`terraform/environments/sandbox-production`)
 - Consider committed use discounts
+
+The reasoning, the monthly estimate and what was checked live are in
+[sandbox-production/live-review.md](sandbox-production/live-review.md).
 
 ## Files Created
 
