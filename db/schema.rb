@@ -724,9 +724,11 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
     t.bigint "customer_id", null: false
     t.jsonb "data"
     t.jsonb "metadata"
+    t.jsonb "object"
     t.string "processor_id", null: false
     t.string "stripe_account"
     t.bigint "subscription_id"
+    t.string "type"
     t.datetime "updated_at", null: false
     t.index ["customer_id", "processor_id"], name: "index_pay_charges_on_customer_id_and_processor_id", unique: true
     t.index ["subscription_id"], name: "index_pay_charges_on_subscription_id"
@@ -737,11 +739,13 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
     t.jsonb "data"
     t.boolean "default"
     t.datetime "deleted_at", precision: nil
+    t.jsonb "object"
     t.bigint "owner_id"
     t.string "owner_type"
     t.string "processor", null: false
     t.string "processor_id"
     t.string "stripe_account"
+    t.string "type"
     t.datetime "updated_at", null: false
     t.index ["owner_type", "owner_id", "deleted_at"], name: "pay_customer_owner_index", unique: true
     t.index ["processor", "processor_id"], name: "index_pay_customers_on_processor_and_processor_id", unique: true
@@ -755,6 +759,7 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
     t.string "owner_type"
     t.string "processor", null: false
     t.string "processor_id"
+    t.string "type"
     t.datetime "updated_at", null: false
     t.index ["owner_type", "owner_id", "processor"], name: "index_pay_merchants_on_owner_type_and_owner_id_and_processor"
   end
@@ -764,6 +769,7 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
     t.bigint "customer_id", null: false
     t.jsonb "data"
     t.boolean "default"
+    t.string "payment_method_type"
     t.string "processor_id", null: false
     t.string "stripe_account"
     t.string "type"
@@ -782,6 +788,7 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
     t.jsonb "metadata"
     t.boolean "metered"
     t.string "name", null: false
+    t.jsonb "object"
     t.string "pause_behavior"
     t.datetime "pause_resumes_at", precision: nil
     t.datetime "pause_starts_at", precision: nil
@@ -792,6 +799,7 @@ ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
     t.string "status", null: false
     t.string "stripe_account"
     t.datetime "trial_ends_at", precision: nil
+    t.string "type"
     t.datetime "updated_at", null: false
     t.index ["customer_id", "processor_id"], name: "index_pay_subscriptions_on_customer_id_and_processor_id", unique: true
     t.index ["metered"], name: "index_pay_subscriptions_on_metered"

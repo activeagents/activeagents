@@ -1,6 +1,9 @@
 require "test_helper"
+require_relative "../support/stripe_api_helpers"
 
 class StagingProBillingTest < ActiveSupport::TestCase
+  include StripeApiHelpers
+
   class FakeStripe
     attr_accessor :livemode, :account_id, :fail_annual
     attr_reader :products, :prices, :writes, :reads
@@ -14,9 +17,12 @@ class StagingProBillingTest < ActiveSupport::TestCase
       @reads = []
     end
 
-    def execute_request(method, path, params: {}, headers: {})
+    # Mirrors Stripe::StripeClient#raw_request: the request options carry the
+    # idempotency key, and the result is a Stripe::StripeResponse whose data
+    # is the parsed body. The real client is exercised over stubbed HTTP below.
+    def raw_request(method, path, params: {}, opts: {})
       if method == :post
-        @writes << [ path, params, headers ]
+        @writes << [ path, params, opts ]
         if path == "/v1/products"
           data = params.merge(active: true, livemode: false)
           @products << data
@@ -44,7 +50,7 @@ class StagingProBillingTest < ActiveSupport::TestCase
           (products + prices).find { |record| path.end_with?("/#{record[:id]}") } || raise("Unexpected request #{path}")
         end
       end
-      [ Struct.new(:data).new(data), nil ]
+      Stripe::StripeResponse.new.tap { |response| response.data = data }
     end
   end
 
@@ -77,10 +83,46 @@ class StagingProBillingTest < ActiveSupport::TestCase
     assert_equal 1, @stripe.products.size
     assert_equal [ 9900, 99_500 ], @stripe.prices.map { |price| price[:unit_amount] }
     assert_equal 3, @stripe.writes.size
-    assert @stripe.writes.all? { |_, _, headers| headers["Idempotency-Key"].present? }
+    assert @stripe.writes.all? { |_, _, opts| opts[:idempotency_key].present? }
     assert_equal false, first[:livemode]
     assert_equal 14, @plan.reload.trial_days
     assert_equal "price_unchanged", enterprise.reload.stripe_monthly_price_id
+  end
+
+  # The fake above cannot tell whether the service reads what stripe-ruby
+  # really returns, so this one goes through Stripe::StripeClient itself.
+  test "provisions through the real Stripe client: parsed responses, form bodies and idempotency keys" do
+    stub_stripe(:get, "/v1/balance", { object: "balance", livemode: false })
+    stub_stripe(:get, "/v1/account", { id: "acct_sandbox", object: "account" })
+    stub_stripe(:get, "/v1/prices", { object: "list", data: [], has_more: false })
+    stub_stripe(:get, "/v1/products", { object: "list", data: [], has_more: false })
+    product = stub_stripe(:post, "/v1/products") do |request|
+      sent = Rack::Utils.parse_nested_query(request.body)
+      stripe_json({ id: sent.fetch("id"), object: "product", active: true, livemode: false, metadata: sent.fetch("metadata") })
+    end
+    created = 0
+    price = stub_stripe(:post, "/v1/prices") do |request|
+      sent = Rack::Utils.parse_nested_query(request.body)
+      stripe_json({ id: "price_http#{created += 1}", object: "price", active: true, livemode: false, currency: "usd",
+        product: sent.fetch("product"), unit_amount: sent.fetch("unit_amount").to_i, type: "recurring",
+        billing_scheme: "per_unit", transform_quantity: nil,
+        recurring: { interval: sent.dig("recurring", "interval"), interval_count: 1, usage_type: "licensed" } })
+    end
+
+    result = provision(client: nil)
+
+    assert_equal "acct_sandbox", result[:stripe_account]
+    assert_equal [ "price_http1", "price_http2" ], [ result[:stripe_monthly_price_id], result[:stripe_annual_price_id] ]
+    assert_equal "price_http1", @plan.reload.stripe_monthly_price_id
+    assert_requested product.with(headers: { "Idempotency-Key" => "activeagents_staging_pro-v1" }), times: 1
+    assert_requested price.with(headers: { "Idempotency-Key" => /\Aactiveagents_staging_pro_(monthly|annual)_usd_/ }), times: 2
+  end
+
+  test "a Stripe error from the real client is reported without the response body" do
+    stub_stripe(:get, "/v1/balance", { error: { type: "invalid_request_error", message: "Invalid API Key: sk_test_secret" } }, status: 401)
+
+    error = assert_raises(StagingProBilling::ConfigurationError) { provision(client: nil) }
+    assert_equal "Stripe request failed (Stripe::AuthenticationError, HTTP 401)", error.message
   end
 
   test "rejects live keys, mismatched keys, missing account, and production before any API call" do

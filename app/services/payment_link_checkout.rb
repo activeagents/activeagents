@@ -41,8 +41,11 @@ class PaymentLinkCheckout
       if account.billing_subscription
         Rails.logger.warn("Workspace #{account.id} already had a subscription when payment link checkout #{session.id} completed; it now has two")
       end
+      # Pay keeps processor behaviour on the STI subclass: a row made through
+      # the pay_customers association is a bare Pay::Customer with no type,
+      # which cannot sync a payment method or open the billing portal.
       account.pay_customers.update_all(default: false)
-      account.pay_customers.create!(processor: "stripe", processor_id: session.customer, default: true)
+      Pay::Stripe::Customer.create!(owner: account, processor: "stripe", processor_id: session.customer, default: true)
     end
 
     Pay::Stripe::Subscription.sync(session.subscription)

@@ -1,8 +1,10 @@
 require "test_helper"
 require_relative "../support/pilot_helpers"
+require_relative "../support/stripe_api_helpers"
 
 class PaymentLinkCheckoutTest < ActiveSupport::TestCase
   include PilotHelpers
+  include StripeApiHelpers
   include ActionMailer::TestHelper
 
   FOUNDER_PRICE = "price_enterprise_founder"
@@ -67,6 +69,44 @@ class PaymentLinkCheckoutTest < ActiveSupport::TestCase
     assert_equal "enterprise", User.find_by!(email_address: "buyer@example.com").primary_account.current_plan.slug
   end
 
+  # Pay keeps what a Stripe customer can do on Pay::Stripe::Customer. A row
+  # without that type cannot sync the card the buyer paid with (the sync
+  # raises, and the redelivered webhook then skips the customer it already
+  # recorded), cannot open the billing portal, and is not the customer
+  # set_payment_processor finds for a later in-app checkout.
+  test "the signed-up buyer's Stripe customer, subscription and card are Pay's Stripe records" do
+    subscription = stripe_subscription_json(id: "sub_founder", customer: "cus_founder", price: FOUNDER_PRICE,
+      metadata: { plan_slug: "enterprise", pricing: "founder" },
+      default_payment_method: stripe_card_json(id: "pm_founder", customer: "cus_founder"))
+    retrieved = stub_stripe(:get, "/v1/subscriptions/sub_founder", subscription)
+    stub_stripe(:get, "/v1/customers/cus_founder",
+      { id: "cus_founder", object: "customer", invoice_settings: { default_payment_method: "pm_founder" } })
+    event = Stripe::Event.construct_from(id: "evt_1", type: "checkout.session.completed",
+      data: { object: session(email: "buyer@example.com").to_hash })
+
+    with_stripe_key { Pay::Webhooks.instrument(event: event, type: "stripe.checkout.session.completed") }
+
+    # Pay's own handler asks first and finds no customer; the service asks again.
+    assert_requested retrieved, times: 2
+    account = User.find_by!(email_address: "buyer@example.com").primary_account
+    customer = account.pay_customers.sole
+    assert_instance_of Pay::Stripe::Customer, customer
+    assert_equal "Pay::Stripe::Customer", customer.type
+    assert_equal customer, account.payment_processor
+    assert_equal customer, account.set_payment_processor(:stripe), "a later in-app checkout reuses the customer"
+    assert_respond_to customer, :billing_portal
+
+    subscription = account.billing_subscription
+    assert_instance_of Pay::Stripe::Subscription, subscription
+    assert_equal "pm_founder", subscription.payment_method_id
+    assert_equal "sub_founder", subscription.object["id"], "Pay keeps a copy of the Stripe object"
+    card = customer.default_payment_method
+    assert_instance_of Pay::Stripe::PaymentMethod, card
+    assert_equal [ "card", "4242" ], [ card.payment_method_type, card.last4 ]
+    assert_equal "enterprise", account.current_plan.slug
+    assert account.paid_subscriber?
+  end
+
   test "payment links for anything other than a paid plan are left alone" do
     assert_no_difference [ "User.count", "Pay::Customer.count" ] do
       assert_nil complete_checkout(email: "client@example.com", metadata: {})
@@ -79,7 +119,7 @@ class PaymentLinkCheckoutTest < ActiveSupport::TestCase
 
   test "an in-app checkout already tied to a workspace is not handled twice" do
     account = create_account(owner: create_user(email: "owner@example.com"))
-    account.pay_customers.create!(processor: "stripe", processor_id: "cus_founder")
+    account.set_payment_processor(:stripe, processor_id: "cus_founder")
 
     assert_no_difference "Pay::Subscription.count" do
       assert_nil complete_checkout(email: "someone-else@example.com")
@@ -120,11 +160,11 @@ class PaymentLinkCheckoutTest < ActiveSupport::TestCase
   def with_subscription(&block)
     now = Time.current.to_i
     subscription = Stripe::Subscription.construct_from(id: "sub_founder", object: "subscription",
-      customer: "cus_founder", status: "active", created: now, current_period_start: now,
-      current_period_end: now + 30 * 86_400, application_fee_percent: nil, pause_collection: nil,
+      customer: "cus_founder", status: "active", created: now, application_fee_percent: nil, pause_collection: nil,
       trial_end: nil, ended_at: nil, cancel_at: nil, cancel_at_period_end: false, default_payment_method: nil,
       latest_invoice: nil, metadata: { plan_slug: "enterprise", pricing: "founder", seats_included: "unlimited" },
       items: { object: "list", has_more: false, data: [ { id: "si_1", quantity: 1, metadata: {},
+        current_period_start: now, current_period_end: now + 30 * 86_400,
         price: { id: FOUNDER_PRICE, recurring: { usage_type: "licensed" } } } ] })
     with_method(Stripe::Subscription, :retrieve, ->(*) { subscription }, &block)
   end

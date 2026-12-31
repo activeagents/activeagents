@@ -37,7 +37,7 @@ signing secret into Secret Manager for an endpoint that already exists.
    with the same shape checks as `StagingProBilling`. A rerun creates
    nothing; duplicates it cannot choose between stop it.
 3. Finds or creates the webhook endpoint for
-   `https://activeagents.ai/pay/webhooks/stripe` with every event Pay 7.3
+   `https://activeagents.ai/pay/webhooks/stripe` with every event Pay 12.3
    handles, and on creation pipes the endpoint's signing secret into a new
    version of `activeagents-production-stripe-webhook-secret`. Stripe
    returns that secret once, so an existing endpoint keeps its secret (the
@@ -124,6 +124,11 @@ Pay 7.3 subscribes to `payment_method.card_automatically_updated`, an event
 type Stripe no longer has; Stripe silently drops it from `enabled_events`,
 so both endpoints came back with 18 events. The script's list no longer
 includes it, otherwise every rerun would "add" it again.
+
+Pay 12.3 also subscribes to `charge.updated`, `invoice.updated` and
+`payment_method.automatically_updated`. The script's list has them since the
+Pay 12 upgrade; the endpoints created on 2026-10-20 do not, until a rerun
+adds them (see `docs/releases/pay-12-stripe-20-upgrade.md`).
 
 ## Incident 2026-10-20: the live key was echoed into the operator session
 

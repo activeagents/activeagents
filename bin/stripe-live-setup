@@ -30,7 +30,7 @@
 #      nothing, and ambiguous duplicates stop it (as StagingProBilling does
 #      for the test account);
 #   3. finds or creates the webhook endpoint for
-#      https://activeagents.ai/pay/webhooks/stripe with every event Pay 7.3
+#      https://activeagents.ai/pay/webhooks/stripe with every event Pay 12.3
 #      handles, and stores the endpoint's signing secret as a new version of
 #      activeagents-production-stripe-webhook-secret. Stripe returns that
 #      secret once, at creation, so an existing endpoint keeps its secret;
@@ -57,18 +57,20 @@ PRICES = {
   monthly: { amount: 9900, interval: "month", variable: "stripe_pro_monthly_price_id" },
   annual: { amount: 99_500, interval: "year", variable: "stripe_pro_annual_price_id" }
 }.freeze
-# Every event Pay 7.3 subscribes to (lib/pay/stripe.rb, configure_webhooks),
+# Every event Pay 12.3 subscribes to (lib/pay/stripe.rb, configure_webhooks),
 # except payment_method.card_automatically_updated: Stripe no longer has that
 # event type and silently drops it from enabled_events (the endpoints created
-# on 2026-10-20 came back with 18 of the 19 names), so listing it would make
-# every rerun "add" it again.
+# on 2026-10-20 came back with 18 of the 19 names Pay 7.3 had), so listing it
+# would make every rerun "add" it again. Pay 12 added charge.updated,
+# invoice.updated and payment_method.automatically_updated; a rerun adds them
+# to an endpoint created from the older list.
 PAY_EVENTS = %w[
-  charge.succeeded charge.refunded payment_intent.succeeded
-  invoice.upcoming invoice.payment_action_required invoice.payment_failed
+  charge.succeeded charge.refunded charge.updated payment_intent.succeeded
+  invoice.upcoming invoice.updated invoice.payment_action_required invoice.payment_failed
   customer.subscription.created customer.subscription.updated
   customer.subscription.deleted customer.subscription.trial_will_end
   customer.updated customer.deleted
-  payment_method.attached payment_method.updated payment_method.detached
+  payment_method.attached payment_method.updated payment_method.automatically_updated payment_method.detached
   account.updated
   checkout.session.completed checkout.session.async_payment_succeeded
 ].freeze
@@ -150,8 +152,10 @@ class StripeApi
   end
 
   def request(method, path, params = {}, idempotency_key: nil)
-    headers = idempotency_key ? { "Idempotency-Key" => idempotency_key } : {}
-    @client.execute_request(method, path, params: params, headers: headers).first.data
+    # stripe-ruby 13+ has raw_request in place of execute_request; it returns
+    # a Stripe::StripeResponse, whose data is the parsed, symbol-keyed body.
+    opts = idempotency_key ? { idempotency_key: idempotency_key } : {}
+    @client.raw_request(method, path, params: params, opts: opts).data
   rescue Stripe::InvalidRequestError => error
     return nil if method == :get && error.http_status == 404
     raise Failure, describe(error)
