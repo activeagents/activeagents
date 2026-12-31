@@ -16,10 +16,7 @@ class PlanOffersControllerTest < ActionDispatch::IntegrationTest
   def with_checkout_stub(&block)
     calls = []
     original = SubscriptionCheckout.method(:for_offer)
-    SubscriptionCheckout.define_singleton_method(:for_offer) do |offer, **kwargs|
-      calls << kwargs.merge(offer: offer)
-      "https://checkout.stripe.test/s"
-    end
+    SubscriptionCheckout.define_singleton_method(:for_offer) { |**kwargs| calls << kwargs; "https://checkout.stripe.test/s" }
     block.call(calls)
   ensure
     SubscriptionCheckout.singleton_class.send(:remove_method, :for_offer)

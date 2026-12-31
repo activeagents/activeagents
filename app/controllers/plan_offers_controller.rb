@@ -20,7 +20,7 @@ class PlanOffersController < ApplicationController
 
     # Land the success page on the offered workspace, whichever was selected.
     Current.session.update!(account: @offer.account)
-    checkout_url = SubscriptionCheckout.for_offer(@offer,
+    checkout_url = SubscriptionCheckout.for_offer(offer: @offer,
       success_url: subscriptions_url, cancel_url: plan_offer_url(token: @offer.token))
     redirect_to checkout_url, allow_other_host: true
   rescue SubscriptionCheckout::AlreadySubscribed

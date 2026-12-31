@@ -45,7 +45,7 @@ class SubscriptionCheckoutTest < ActiveSupport::TestCase
   # The offer's account is the instance whose payment processor is faked.
   def offer_checkout(offer)
     offer.account = @account
-    SubscriptionCheckout.for_offer(offer, **URLS)
+    SubscriptionCheckout.for_offer(offer: offer, **URLS)
   end
 
   def offer(plan = @custom_plan, **options)

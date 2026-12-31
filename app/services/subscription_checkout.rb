@@ -24,7 +24,7 @@ class SubscriptionCheckout
   # when the offer has a billing start, the subscription is anchored there
   # with no proration, so the workspace subscribes now and is first charged
   # on that date.
-  def self.for_offer(offer, success_url:, cancel_url:)
+  def self.for_offer(offer:, success_url:, cancel_url:)
     anchor = offer.billing_cycle_anchor
     data = anchor ? { billing_cycle_anchor: anchor.to_i, proration_behavior: "none" } : {}
     session_url(account: offer.account, key: "offer:#{offer.id}:#{anchor&.to_i || 'now'}", price_id: offer.price_id,
