@@ -450,9 +450,13 @@ resource "google_compute_instance" "incus_host" {
     echo "Starting Incus host setup at $(date)"
 
     # GCE executes metadata scripts again on boot. Preserve the initialized
-    # project, image and trust store across a stop/start.
+    # project, image and trust store across a stop/start. The external
+    # address is ephemeral and changes on every start, so the egress ACL's
+    # "every address of this host" rule is rebuilt from the current ones.
     if [ -f /var/lib/incus/.activeagents-initialized ]; then
       systemctl start incus
+      incus admin waitready --timeout=120
+      SANDBOX_EGRESS_REJECT='${join(",", var.sandbox_egress_reject_ranges)}' /usr/local/sbin/setup-incus-host egress-acl
       exit 0
     fi
 

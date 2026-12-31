@@ -130,6 +130,13 @@ run "startup_script_restricts_egress_and_only_adds_versions" {
     error_message = "The host must not create secrets; Terraform does."
   }
 
+  # A stop/start gives the host another external address. The guard that
+  # skips first-boot setup on a later boot must still refresh the ACL.
+  assert {
+    condition     = length(regexall("(?s)\\.activeagents-initialized \\]; then.*?incus admin waitready[^\n]*\n\\s*SANDBOX_EGRESS_REJECT='169.254.0.0/16,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16' /usr/local/sbin/setup-incus-host egress-acl\n\\s*exit 0", google_compute_instance.incus_host.metadata_startup_script)) == 1
+    error_message = "A later boot must reapply the egress ACL for the host's current addresses before the startup script exits."
+  }
+
   assert {
     condition     = strcontains(output.egress_acl_command, "bash -s egress-acl\" < scripts/setup-incus-host.sh")
     error_message = "The output must give a command that applies the ACL to a running host."
