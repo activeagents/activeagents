@@ -27,6 +27,7 @@ Rails.application.routes.draw do
 
   # Onboarding flow
   get "pending_verification", to: "onboarding#pending_verification", as: :pending_verification
+  get "verification_status", to: "onboarding#verification_status", as: :verification_status
   get "complete_profile", to: "onboarding#complete_profile", as: :complete_profile
   patch "complete_profile", to: "onboarding#update_profile"
 
@@ -66,6 +67,10 @@ Rails.application.routes.draw do
       post :resume
     end
   end
+
+  # Founders Edition of Enterprise, by private link (see FounderOffer)
+  get "founders/:token", to: "founder_offers#show", as: :founder_offer
+  post "founders/:token/checkout", to: "founder_offers#checkout", as: :founder_offer_checkout
 
   # Admin dashboard
   namespace :admin do

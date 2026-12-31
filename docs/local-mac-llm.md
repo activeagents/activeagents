@@ -91,7 +91,7 @@ Ollama bound to all interfaces so the VM can reach it:
 
 ```sh
 brew install postgresql@16 && brew services start postgresql@16
-mise install   # or: ruby 3.4.8 via your version manager, plus node
+mise install   # or: ruby 3.4.13 via your version manager, plus node
 bundle install && npm install
 bin/rails db:prepare
 npm run build && npm run build:css
