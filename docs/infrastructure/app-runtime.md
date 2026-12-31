@@ -535,9 +535,13 @@ Since #234 the host is applied from CI, not from a terminal:
   again. Change it in a pull request: `deploy-sandbox-staging.yml` plans on
   the pull request and applies on `main`, or from a branch with
   `gh workflow run deploy-sandbox-staging.yml --ref <branch> -f apply=true`.
-  After enabling checkout execution and deploying the updated Rails image,
-  add `-f preflight=true` to run `incus:verify_runtime` from the migration job.
-  This creates a temporary fixture, checks port 8080 and removes it.
+  Add `-f preflight=true` to run the read-only `incus:preflight` from
+  staging's migrate job afterwards; it works while checkout execution is off.
+  `-f probe=verify_image` also boots a temporary fixture, checks port 8080
+  and removes it. `-f probe=verify_runtime` does the same and additionally
+  requires checkout execution, so use it only after
+  `incus_app_runtime_enabled = true` is deployed to staging. The job's output
+  is copied into the run summary, which is where a failure says why.
 - `platform.auto.tfvars` there holds `platform_network` and
   `platform_egress_ranges`, so a push apply never drops the peering, the
   bridge route or the firewall rules.

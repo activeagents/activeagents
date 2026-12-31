@@ -9,6 +9,10 @@ on:
         description: Configure and verify the staging Pro test prices in Stripe after the deploy
         type: boolean
         default: false
+      plan_only:
+        description: 'Stop after terraform plan: list what a deploy would change; build, push and apply nothing. Use --ref to plan a branch'
+        type: boolean
+        default: false
 
 concurrency:
   group: staging-deployment
@@ -27,6 +31,9 @@ jobs:
 
   build:
     needs: ci
+    # A plan_only dispatch pushes no image, so the staging tag never moves to
+    # a build that was not deployed.
+    if: ${{ !inputs.plan_only }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -88,6 +95,10 @@ jobs:
 
   deploy:
     needs: build
+    # A plan_only dispatch skips the build and plans with the image tag this
+    # commit would get, so the plan shows an image change on the Cloud Run
+    # resources next to whatever else differs.
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (inputs.plan_only && needs.build.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -138,14 +149,30 @@ jobs:
             -var-file=dns.tfvars \
             -out=tfplan
 
+      # The list of resources the plan touches, where a reviewer sees it
+      # without opening the log. The full diff is in the Terraform Plan step.
+      - name: Summarize the plan
+        working-directory: terraform/environments/staging
+        run: |
+          {
+            echo "### Staging plan${{ inputs.plan_only && ' (plan only, nothing applied)' || '' }}"
+            echo ""
+            echo '```'
+            terraform show -no-color tfplan | grep -E '^  # |^Plan:|^No changes' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Terraform Apply
+        if: ${{ !inputs.plan_only }}
         working-directory: terraform/environments/staging
         run: terraform apply -auto-approve tfplan
 
       - name: Set up Cloud SDK
+        if: ${{ !inputs.plan_only }}
         uses: google-github-actions/setup-gcloud@v3
 
       - name: Get Service URLs
+        if: ${{ !inputs.plan_only }}
         id: deploy
         working-directory: terraform/environments/staging
         run: |
@@ -205,6 +232,7 @@ jobs:
 
   migrate:
     needs: deploy
+    if: ${{ !inputs.plan_only }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
