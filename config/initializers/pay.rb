@@ -19,3 +19,9 @@ ENV["STRIPE_SIGNING_SECRET"] ||= ENV["STRIPE_WEBHOOK_SECRET"] if ENV["STRIPE_WEB
 # STRIPE_API_KEY, but Pay authenticates from STRIPE_PRIVATE_KEY or
 # credentials[:stripe][:private_key]
 ENV["STRIPE_PRIVATE_KEY"] ||= ENV["STRIPE_API_KEY"] if ENV["STRIPE_API_KEY"]
+
+# A plan bought through a Stripe Payment Link (founder Enterprise pricing)
+# reaches no workspace on its own: see PaymentLinkCheckout.
+%w[stripe.checkout.session.completed stripe.checkout.session.async_payment_succeeded].each do |event_name|
+  Pay::Webhooks.delegator.subscribe(event_name, ->(event) { PaymentLinkCheckout.call(event.data.object) })
+end

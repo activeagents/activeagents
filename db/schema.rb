@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.2].define(version: 2026_10_31_204508) do
+ActiveRecord::Schema[8.2].define(version: 2026_11_12_000005) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -344,6 +344,7 @@ ActiveRecord::Schema[8.2].define(version: 2026_10_31_204508) do
     t.bigint "scenario_set_id", null: false
     t.jsonb "tags", default: []
     t.datetime "updated_at", null: false
+    t.jsonb "metadata"
     t.index ["scenario_set_id", "key"], name: "index_catalog_scenarios_on_scenario_set_id_and_key", unique: true
   end
 
@@ -491,6 +492,8 @@ ActiveRecord::Schema[8.2].define(version: 2026_10_31_204508) do
     t.integer "status", default: 0, null: false
     t.jsonb "tool_calls", default: []
     t.datetime "updated_at", null: false
+    t.string "scoring_token"
+    t.datetime "scoring_expires_at"
     t.index ["evaluation_run_id", "model"], name: "index_evaluation_scenario_results_on_run_and_model"
     t.index ["evaluation_run_id"], name: "index_evaluation_scenario_results_on_run"
     t.index ["evaluation_scenario_id"], name: "index_evaluation_scenario_results_on_scenario"
@@ -684,6 +687,24 @@ ActiveRecord::Schema[8.2].define(version: 2026_10_31_204508) do
     t.index ["user_id"], name: "index_investors_on_user_id"
   end
 
+  create_table "mcp_server_configs", force: :cascade do |t|
+    t.string "name", null: false
+    t.text "description"
+    t.string "url", limit: 2048, null: false
+    t.text "secret_headers"
+    t.boolean "enabled", default: true, null: false
+    t.datetime "last_tested_at"
+    t.string "last_test_status"
+    t.text "last_test_error"
+    t.jsonb "tool_names", default: []
+    t.bigint "account_id"
+    t.bigint "user_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["account_id"], name: "index_mcp_server_configs_on_account"
+    t.index ["user_id"], name: "index_mcp_server_configs_on_user"
+  end
+
   create_table "newsletter_subscriptions", force: :cascade do |t|
     t.datetime "confirmed_at"
     t.datetime "consented_at", null: false
@@ -703,12 +724,12 @@ ActiveRecord::Schema[8.2].define(version: 2026_10_31_204508) do
     t.bigint "customer_id", null: false
     t.jsonb "data"
     t.jsonb "metadata"
+    t.jsonb "object"
     t.string "processor_id", null: false
     t.string "stripe_account"
     t.bigint "subscription_id"
-    t.datetime "updated_at", null: false
     t.string "type"
-    t.jsonb "object"
+    t.datetime "updated_at", null: false
     t.index ["customer_id", "processor_id"], name: "index_pay_charges_on_customer_id_and_processor_id", unique: true
     t.index ["subscription_id"], name: "index_pay_charges_on_subscription_id"
   end
@@ -718,14 +739,14 @@ ActiveRecord::Schema[8.2].define(version: 2026_10_31_204508) do
     t.jsonb "data"
     t.boolean "default"
     t.datetime "deleted_at", precision: nil
+    t.jsonb "object"
     t.bigint "owner_id"
     t.string "owner_type"
     t.string "processor", null: false
     t.string "processor_id"
     t.string "stripe_account"
-    t.datetime "updated_at", null: false
     t.string "type"
-    t.jsonb "object"
+    t.datetime "updated_at", null: false
     t.index ["owner_type", "owner_id", "deleted_at"], name: "pay_customer_owner_index", unique: true
     t.index ["processor", "processor_id"], name: "index_pay_customers_on_processor_and_processor_id", unique: true
   end
@@ -738,8 +759,8 @@ ActiveRecord::Schema[8.2].define(version: 2026_10_31_204508) do
     t.string "owner_type"
     t.string "processor", null: false
     t.string "processor_id"
-    t.datetime "updated_at", null: false
     t.string "type"
+    t.datetime "updated_at", null: false
     t.index ["owner_type", "owner_id", "processor"], name: "index_pay_merchants_on_owner_type_and_owner_id_and_processor"
   end
 
@@ -748,11 +769,11 @@ ActiveRecord::Schema[8.2].define(version: 2026_10_31_204508) do
     t.bigint "customer_id", null: false
     t.jsonb "data"
     t.boolean "default"
+    t.string "payment_method_type"
     t.string "processor_id", null: false
     t.string "stripe_account"
-    t.string "payment_method_type"
-    t.datetime "updated_at", null: false
     t.string "type"
+    t.datetime "updated_at", null: false
     t.index ["customer_id", "processor_id"], name: "index_pay_payment_methods_on_customer_id_and_processor_id", unique: true
   end
 
@@ -767,6 +788,7 @@ ActiveRecord::Schema[8.2].define(version: 2026_10_31_204508) do
     t.jsonb "metadata"
     t.boolean "metered"
     t.string "name", null: false
+    t.jsonb "object"
     t.string "pause_behavior"
     t.datetime "pause_resumes_at", precision: nil
     t.datetime "pause_starts_at", precision: nil
@@ -777,9 +799,8 @@ ActiveRecord::Schema[8.2].define(version: 2026_10_31_204508) do
     t.string "status", null: false
     t.string "stripe_account"
     t.datetime "trial_ends_at", precision: nil
-    t.datetime "updated_at", null: false
     t.string "type"
-    t.jsonb "object"
+    t.datetime "updated_at", null: false
     t.index ["customer_id", "processor_id"], name: "index_pay_subscriptions_on_customer_id_and_processor_id", unique: true
     t.index ["metered"], name: "index_pay_subscriptions_on_metered"
     t.index ["pause_starts_at"], name: "index_pay_subscriptions_on_pause_starts_at"
@@ -1065,6 +1086,8 @@ ActiveRecord::Schema[8.2].define(version: 2026_10_31_204508) do
     t.bigint "project_id"
     t.bigint "scenario_catalog_id", null: false
     t.datetime "updated_at", null: false
+    t.jsonb "criteria"
+    t.jsonb "pass"
     t.index ["agent_id"], name: "index_scenario_products_on_agent_id"
     t.index ["project_id"], name: "index_scenario_products_on_project_id"
     t.index ["scenario_catalog_id", "key"], name: "index_scenario_products_on_scenario_catalog_id_and_key", unique: true
@@ -1082,6 +1105,7 @@ ActiveRecord::Schema[8.2].define(version: 2026_10_31_204508) do
     t.integer "position"
     t.bigint "scenario_product_id", null: false
     t.datetime "updated_at", null: false
+    t.jsonb "pass"
     t.index ["evaluation_id"], name: "index_scenario_sets_on_evaluation_id"
     t.index ["scenario_product_id", "key"], name: "index_scenario_sets_on_scenario_product_id_and_key", unique: true
   end
